@@ -17,6 +17,8 @@ import html
 from datetime import datetime
 from typing import Any
 
+from core import config
+
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
@@ -1444,11 +1446,15 @@ class ChatWindow(QWidget):
     EXPANDED_SIZE = (860, 730)
     PAGE_STEP = 30
 
+    def set_character_name(self, name: str) -> None:
+        clean = (name or "Berry").strip() or "Berry"
+        self.setWindowTitle(f"{clean} — Người bạn AI")
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ChatRoot")
         self.setStyleSheet(STYLE)
-        self.setWindowTitle("Berry — Người bạn AI")
+        self.set_character_name(config.get_communication_settings().char_name)
         self.setWindowFlags(Qt.WindowType.Window)
         self.resize(*self.COMPACT_SIZE)
         self.setMinimumSize(390, 460)

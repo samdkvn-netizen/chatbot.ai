@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -496,3 +498,258 @@ def ensure_dirs() -> None:
     """Tạo các thư mục dữ liệu nếu chưa có."""
     for path in (DATA, LOGS, VOICE, MODELS):
         path.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Cài đặt Giao tiếp & Xưng hô (V1) — dùng chung cho LLM, Proactive, UI
+# ---------------------------------------------------------------------------
+
+COMM_DEFAULT_CHAR_NAME = "Berry"
+COMM_DEFAULT_BOT_PRONOUN = "mình"
+COMM_DEFAULT_USER_PRONOUN = "bạn"
+COMM_NAME_MAX_LEN = 24
+COMM_PRONOUN_MAX_LEN = 16
+
+COMM_PRESETS: dict[str, tuple[str, str]] = {
+    "friendly": ("mình", "bạn"),
+    "polite_male": ("em", "anh"),
+    "polite_female": ("em", "chị"),
+    "bestie": ("tớ", "cậu"),
+}
+
+COMM_PRESET_LABELS: tuple[tuple[str, str], ...] = (
+    ("friendly", "Thân thiện (mình – bạn)"),
+    ("polite_male", "Lễ phép (em – anh)"),
+    ("polite_female", "Lễ phép (em – chị)"),
+    ("bestie", "Bạn thân (tớ – cậu)"),
+    ("custom", "Tùy chỉnh"),
+)
+
+_COMM_FORBIDDEN_CHARS_RE = re.compile(r"[\x00-\x1f\x7f\[\]<>]+")
+_COMM_MULTI_SPACE_RE = re.compile(r"\s+")
+
+
+def sanitize_comm_field(value: object, *, max_len: int, default: str = "") -> str:
+    """Chuẩn hóa và lọc ký tự phá cấu trúc prompt/tag cho tên & đại từ."""
+    if value is None:
+        return default
+    raw = str(value)
+    cleaned = _COMM_FORBIDDEN_CHARS_RE.sub(" ", raw)
+    cleaned = _COMM_MULTI_SPACE_RE.sub(" ", cleaned).strip()
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].strip()
+    return cleaned or default
+
+
+def capitalize_first(text: str) -> str:
+    """Viết hoa chữ cái đầu tiên, giữ nguyên phần còn lại (không làm thường tên riêng)."""
+    if not text:
+        return ""
+    return text[0].upper() + text[1:]
+
+
+@dataclass(frozen=True)
+class CommunicationSettings:
+    """Cấu hình tên nhân vật, tên người dùng và cặp đại từ xưng hô."""
+
+    char_name: str = COMM_DEFAULT_CHAR_NAME
+    user_name: str = ""
+    preset: str = "friendly"
+    bot_pronoun: str = COMM_DEFAULT_BOT_PRONOUN
+    user_pronoun: str = COMM_DEFAULT_USER_PRONOUN
+
+    @classmethod
+    def from_dict(cls, raw: dict | None) -> "CommunicationSettings":
+        """Đọc tương thích ngược từ ``face_config.json`` cũ (có hoặc chưa có mục ``communication``)."""
+        if not isinstance(raw, dict):
+            return cls()
+        src = raw.get("communication") if isinstance(raw.get("communication"), dict) else raw
+        if not isinstance(src, dict):
+            return cls()
+
+        char_name = sanitize_comm_field(
+            src.get("char_name"),
+            max_len=COMM_NAME_MAX_LEN,
+            default=COMM_DEFAULT_CHAR_NAME,
+        )
+        user_name = sanitize_comm_field(
+            src.get("user_name"),
+            max_len=COMM_NAME_MAX_LEN,
+            default="",
+        )
+        raw_preset = str(src.get("preset") or "").strip().lower()
+
+        if raw_preset in COMM_PRESETS and (
+            "bot_pronoun" not in src and "user_pronoun" not in src
+        ):
+            bot_p, user_p = COMM_PRESETS[raw_preset]
+        else:
+            bot_p = sanitize_comm_field(
+                src.get("bot_pronoun"),
+                max_len=COMM_PRONOUN_MAX_LEN,
+                default=COMM_DEFAULT_BOT_PRONOUN,
+            )
+            user_p = sanitize_comm_field(
+                src.get("user_pronoun"),
+                max_len=COMM_PRONOUN_MAX_LEN,
+                default=COMM_DEFAULT_USER_PRONOUN,
+            )
+
+        matched_preset = "custom"
+        for key, (pb, pu) in COMM_PRESETS.items():
+            if bot_p.lower() == pb and user_p.lower() == pu:
+                matched_preset = key
+                break
+        preset = matched_preset if raw_preset != "custom" else "custom"
+        return cls(
+            char_name=char_name,
+            user_name=user_name,
+            preset=preset,
+            bot_pronoun=bot_p,
+            user_pronoun=user_p,
+        )
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "char_name": self.char_name,
+            "user_name": self.user_name,
+            "preset": self.preset,
+            "bot_pronoun": self.bot_pronoun,
+            "user_pronoun": self.user_pronoun,
+        }
+
+    def is_default_pronouns(self) -> bool:
+        return (
+            self.bot_pronoun.lower() == COMM_DEFAULT_BOT_PRONOUN
+            and self.user_pronoun.lower() == COMM_DEFAULT_USER_PRONOUN
+        )
+
+    def is_fully_default(self) -> bool:
+        return (
+            self.char_name == COMM_DEFAULT_CHAR_NAME
+            and not self.user_name
+            and self.is_default_pronouns()
+        )
+
+    def user_address(self, *, capitalize: bool = False) -> str:
+        """Tạo cụm gọi người dùng tự nhiên (vd: 'anh An' nếu có tên, hoặc 'bạn')."""
+        base = f"{self.user_pronoun} {self.user_name}" if self.user_name else self.user_pronoun
+        return capitalize_first(base) if capitalize else base
+
+
+_ACTIVE_COMMUNICATION = CommunicationSettings()
+
+
+def get_communication_settings() -> CommunicationSettings:
+    """Trả về cấu hình Giao tiếp & Xưng hô đang áp dụng ở runtime."""
+    return _ACTIVE_COMMUNICATION
+
+
+def set_communication_settings(
+    settings: CommunicationSettings | dict | None,
+) -> CommunicationSettings:
+    """Cập nhật cấu hình Giao tiếp & Xưng hô ngay tại runtime (không cần khởi động lại)."""
+    global _ACTIVE_COMMUNICATION
+    if isinstance(settings, CommunicationSettings):
+        _ACTIVE_COMMUNICATION = settings
+    else:
+        _ACTIVE_COMMUNICATION = CommunicationSettings.from_dict(settings)
+    return _ACTIVE_COMMUNICATION
+
+
+def format_comm_text(
+    template: str,
+    settings: CommunicationSettings | None = None,
+) -> str:
+    """Định dạng chuỗi mẫu theo ``CommunicationSettings`` (hỗ trợ viết hoa đầu câu chuẩn)."""
+    comm = settings or get_communication_settings()
+    mapping = {
+        "char_name": comm.char_name,
+        "Char_name": capitalize_first(comm.char_name),
+        "user_name": comm.user_name,
+        "user_name_opt": f" {comm.user_name}" if comm.user_name else "",
+        "bot": comm.bot_pronoun,
+        "Bot": capitalize_first(comm.bot_pronoun),
+        "user": comm.user_pronoun,
+        "User": capitalize_first(comm.user_pronoun),
+        "user_call": comm.user_address(capitalize=False),
+        "User_call": comm.user_address(capitalize=True),
+    }
+    text = template.format(**mapping)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    return _COMM_MULTI_SPACE_RE.sub(" ", text).strip()
+
+
+_LEGACY_COMPOUND_WHITELIST = (
+    "bạn bè",
+    "Bạn bè",
+    "giật mình",
+    "Giật mình",
+    "một mình",
+    "Một mình",
+    "tự mình",
+    "Tự mình",
+    "chính mình",
+    "Chính mình",
+    "mình mẩy",
+    "hết mình",
+    "quên mình",
+)
+_LEGACY_COMPOUND_RE = re.compile(
+    r"(?<!\w)(" + "|".join(re.escape(w) for w in _LEGACY_COMPOUND_WHITELIST) + r")(?!\w)"
+)
+_LEGACY_MINH_RE = re.compile(r"(?<!\w)([Mm])ình(?!\w)")
+_LEGACY_BAN_RE = re.compile(r"(?<!\w)([Bb])ạn(?!\w)")
+_LEGACY_BERRY_RE = re.compile(r"(?<!\w)Berry(?!\w)")
+
+
+def adapt_legacy_vietnamese(
+    text: str,
+    settings: CommunicationSettings | None = None,
+) -> str:
+    """Chuyển câu mẫu tiếng Việt cũ ('Berry'/'mình'/'bạn') sang cấu hình xưng hô hiện hành."""
+    comm = settings or get_communication_settings()
+    if not text or comm.is_fully_default():
+        return text
+
+    stashed: list[str] = []
+
+    def _stash(match: re.Match) -> str:
+        stashed.append(match.group(0))
+        return f"\x00C{len(stashed) - 1}\x00"
+
+    out = _LEGACY_COMPOUND_RE.sub(_stash, text)
+    if comm.char_name != COMM_DEFAULT_CHAR_NAME:
+        out = _LEGACY_BERRY_RE.sub(lambda _m: comm.char_name, out)
+    if not comm.is_default_pronouns():
+        bot_lo = comm.bot_pronoun
+        bot_hi = capitalize_first(comm.bot_pronoun)
+        user_lo = comm.user_pronoun
+        user_hi = capitalize_first(comm.user_pronoun)
+        out = _LEGACY_MINH_RE.sub(
+            lambda m: bot_hi if m.group(1) == "M" else bot_lo,
+            out,
+        )
+        out = _LEGACY_BAN_RE.sub(
+            lambda m: user_hi if m.group(1) == "B" else user_lo,
+            out,
+        )
+    for idx, original in enumerate(stashed):
+        out = out.replace(f"\x00C{idx}\x00", original)
+    return out
+
+
+def preview_communication_lines(
+    settings: CommunicationSettings | None = None,
+) -> tuple[str, str]:
+    """Trả 2 câu xem trước trực tiếp (1 câu chào + 1 câu bắt chuyện/dỗi) cho hộp thoại Cài đặt."""
+    comm = settings or get_communication_settings()
+    greeting = format_comm_text(
+        "Chào {user_call}! {Char_name} ở đây nè, hôm nay của {user} thế nào?",
+        comm,
+    )
+    pout = format_comm_text(
+        "Này {user_call}, {bot} gọi từ nãy giờ mà {user} im re đó nha!",
+        comm,
+    )
+    return greeting, pout

@@ -860,6 +860,7 @@ class BerryWindow(
         a_other = menu.addAction("Cho phép phản hồi người khác (OTHER)")
         a_other.setCheckable(True)
         a_other.setChecked(self._allow_other_reply)
+        a_comm_settings = menu.addAction("Giao tiếp & Xưng hô…")
         a_clear = menu.addAction("Xóa lịch sử chat")
         menu.addSeparator()
         a_quit = menu.addAction("Thoát")
@@ -898,6 +899,8 @@ class BerryWindow(
             self._allow_other_reply = not self._allow_other_reply
             self._config["allow_other_reply"] = self._allow_other_reply
             save_json(config.CONFIG_PATH, self._config)
+        elif chosen == a_comm_settings:
+            self._show_settings(initial_tab=3)
         elif chosen == a_clear:
             self._history.clear()
             self._save_history_async()
@@ -1268,10 +1271,41 @@ class BerryWindow(
         if isinstance(values, dict):
             self._config["chat_appearance"] = dict(values)
 
-    def _show_settings(self) -> None:
+    def _apply_communication_ui(self, comm: config.CommunicationSettings) -> None:
+        """Cập nhật tức thì tên nhân vật lên tiêu đề cửa sổ, khung chat và khay hệ thống."""
+        cname = comm.char_name
+        try:
+            self.setWindowTitle(cname)
+        except Exception:
+            pass
+        chat_win = getattr(self, "_chat_window", None)
+        if chat_win is not None and hasattr(chat_win, "set_character_name"):
+            try:
+                chat_win.set_character_name(cname)
+            except Exception:
+                pass
+        tray = getattr(self, "_tray_icon", None)
+        if tray is not None:
+            try:
+                if getattr(self, "_idle_pout", None) is not None and self._idle_pout.is_hidden:
+                    tray.setToolTip(f"{cname} đang dỗi (nhấp hoặc gọi 'Berry' để gọi lại)")
+                else:
+                    tray.setToolTip(cname)
+            except Exception:
+                pass
+        act_show = getattr(self, "_tray_act_show", None)
+        if act_show is not None:
+            try:
+                act_show.setText(f"Hiện {cname}")
+            except Exception:
+                pass
+
+    def _show_settings(self, initial_tab: int = 0) -> None:
         """Hiện dialog cài đặt (chống mở nhiều cửa sổ trùng lặp)."""
         if self._settings_dialog is not None:
             try:
+                if hasattr(self._settings_dialog, "_tabs") and 0 <= int(initial_tab) < self._settings_dialog._tabs.count():
+                    self._settings_dialog._tabs.setCurrentIndex(int(initial_tab))
                 self._settings_dialog.raise_()
                 self._settings_dialog.activateWindow()
                 return
@@ -1280,7 +1314,7 @@ class BerryWindow(
 
         values = dict(self._config)
         values.update(load_json(config.CONFIG_PATH, {}))
-        dialog = SettingsDialog(values, parent=self)
+        dialog = SettingsDialog(values, parent=self, initial_tab=initial_tab)
         self._settings_dialog = dialog
         try:
             accepted = dialog.exec() == QDialog.Accepted
@@ -1289,9 +1323,15 @@ class BerryWindow(
             self._settings_dialog = None
 
         if accepted and new_values is not None:
+            reset_chat = bool(new_values.pop("reset_chat_after_save", False))
             self._config.update(new_values)
             if not self._no_persist:
                 save_json(config.CONFIG_PATH, self._config)
+            if reset_chat:
+                self._history.clear()
+                self._chat_window.set_history(self._history)
+                if not self._no_persist:
+                    self._save_history_async()
             if not self._voice_override:
                 self._voice_enabled = bool(self._config.get("voice_enabled", True))
             self._quiet_mode = bool(self._config.get("quiet_mode", False))

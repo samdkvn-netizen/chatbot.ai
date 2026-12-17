@@ -81,21 +81,35 @@ class ProactiveMixin:
         except Exception:
             log.debug("Không ghi nhận được lời chào", exc_info=True)
 
+        comm = config.get_communication_settings()
         hour = datetime.now().hour
         if 5 <= hour < 11:
-            text = "Chào buổi sáng! Hôm nay bạn muốn làm gì?"
+            text = config.format_comm_text(
+                "Chào buổi sáng {user_call}! Hôm nay {user} muốn làm gì?", comm
+            )
         elif 11 <= hour < 14:
-            text = "Chào buổi trưa! Bạn ăn gì chưa?"
+            text = config.format_comm_text(
+                "Chào buổi trưa {user_call}! {User} ăn gì chưa?", comm
+            )
         elif 14 <= hour < 18:
-            text = "Chào buổi chiều! Mình ở đây nè."
+            text = config.format_comm_text(
+                "Chào buổi chiều {user_call}! {Bot} ở đây nè.", comm
+            )
         elif 18 <= hour < 23:
-            text = "Chào buổi tối! Hôm nay của bạn thế nào?"
+            text = config.format_comm_text(
+                "Chào buổi tối {user_call}! Hôm nay của {user} thế nào?", comm
+            )
         else:
-            text = "Khuya rồi đó, bạn chưa ngủ à?"
+            text = config.format_comm_text(
+                "Khuya rồi đó {user_call}, {user} chưa ngủ à?", comm
+            )
 
         upcoming = scheduler.next_event_today()
         if upcoming:
-            text += f" Bạn có lịch {upcoming['title']} lúc {upcoming['start_time']}."
+            text += config.format_comm_text(
+                f" {{User}} có lịch {upcoming['title']} lúc {upcoming['start_time']}.",
+                comm,
+            )
 
         self._last_was_voice = False
         self._set_processing_state(PROCESSING_RESPONDING)
@@ -120,19 +134,24 @@ class ProactiveMixin:
                     icon = style.standardIcon(
                         QStyle.StandardPixmap.SP_MessageBoxInformation
                     )
+            comm = config.get_communication_settings()
             tray = QSystemTrayIcon(icon)
-            tray.setToolTip("Berry")
+            tray.setToolTip(comm.char_name)
             try:
                 menu = QMenu()
-                act_show = menu.addAction("Hiện Berry")
+                act_show = menu.addAction(f"Hiện {comm.char_name}")
                 act_show.triggered.connect(lambda: self.wake_from_hidden(source="tray"))
                 act_chat = menu.addAction("Mở chat")
                 act_chat.triggered.connect(self._wake_and_open_chat)
+                if hasattr(self, "_show_settings"):
+                    act_comm = menu.addAction("Giao tiếp & Xưng hô…")
+                    act_comm.triggered.connect(lambda: self._show_settings(initial_tab=3))
                 menu.addSeparator()
                 act_quit = menu.addAction("Thoát")
                 act_quit.triggered.connect(self.close)
                 tray.setContextMenu(menu)
                 self._tray_menu = menu
+                self._tray_act_show = act_show
             except Exception:
                 log.debug("Không tạo được menu khay hệ thống", exc_info=True)
             try:
@@ -214,7 +233,8 @@ class ProactiveMixin:
         tray = self._ensure_tray_icon()
         if tray is not None:
             try:
-                tray.setToolTip("Berry đang dỗi (nhấp hoặc gọi 'Berry' để gọi lại)")
+                cname = config.get_communication_settings().char_name
+                tray.setToolTip(f"{cname} đang dỗi (nhấp hoặc gọi 'Berry' để gọi lại)")
             except Exception:
                 pass
         for sub_attr in ("_toolbar", "_control_panel"):
@@ -270,7 +290,7 @@ class ProactiveMixin:
         tray = getattr(self, "_tray_icon", None)
         if tray is not None:
             try:
-                tray.setToolTip("Berry")
+                tray.setToolTip(config.get_communication_settings().char_name)
             except Exception:
                 pass
 
@@ -349,16 +369,18 @@ class ProactiveMixin:
         if tray is None:
             return False
         try:
+            cname = config.get_communication_settings().char_name
+            toast_title = title or f"{cname} — Nhắc lịch"
             icon_enum = getattr(QSystemTrayIcon, "MessageIcon", None)
             if icon_enum is not None:
                 tray.showMessage(
-                    title or "Nhắc lịch",
+                    toast_title,
                     message,
                     icon_enum.Information,
                     8000,
                 )
             else:
-                tray.showMessage(title or "Nhắc lịch", message)
+                tray.showMessage(toast_title, message)
             return True
         except Exception:
             log.exception("Không hiển thị được Windows Toast nhắc lịch")
@@ -1310,6 +1332,12 @@ class ProactiveMixin:
             config.CONTEXT_INTELLIGENCE_ENABLED = bool(cfg["context_intelligence_enabled"])
         if "emotional_response_enabled" in cfg:
             config.EMOTIONAL_RESPONSE_ENABLED = bool(cfg["emotional_response_enabled"])
+        comm = config.set_communication_settings(cfg)
+        if hasattr(self, "_apply_communication_ui"):
+            try:
+                self._apply_communication_ui(comm)
+            except Exception:
+                log.debug("Không đồng bộ được tên nhân vật lên UI", exc_info=True)
         traits_cfg = cfg.get("personality_traits")
         if isinstance(traits_cfg, dict) and getattr(self, "_personality", None) is not None:
             self._personality.configure_traits(

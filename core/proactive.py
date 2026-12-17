@@ -982,7 +982,17 @@ class ProactiveEngine:
             if idle_seconds >= self.settings.sleepy_after
             else _RETURN_GREETINGS
         )
-        return self._rng.choice(pool)
+        picked = self._rng.choice(pool)
+        adapted = config.adapt_legacy_vietnamese(picked.reply)
+        if adapted == picked.reply:
+            return picked
+        return CompanionReply(
+            reply=adapted,
+            emotion=picked.emotion,
+            action=picked.action,
+            intensity=picked.intensity,
+            topic=picked.topic,
+        )
 
     def task_completed_reply(
         self,
@@ -1023,7 +1033,9 @@ class ProactiveEngine:
             return None
         when = f" lúc {ev_time}" if ev_time else ""
         return CompanionReply(
-            reply=f"Sắp tới có lịch \"{title}\"{when} nha, bạn chuẩn bị nhé.",
+            reply=config.adapt_legacy_vietnamese(
+                f"Sắp tới có lịch \"{title}\"{when} nha, bạn chuẩn bị nhé."
+            ),
             emotion="nhac_nho",
             action="nhay_mat",
             intensity=0.65,
@@ -1049,7 +1061,9 @@ class ProactiveEngine:
             return None
         self._notified_keys.add(dedup_key)
         return CompanionReply(
-            reply=f"Bạn còn việc \"{content[:120]}\" đang mở nè, muốn làm tiếp cùng Berry không?",
+            reply=config.adapt_legacy_vietnamese(
+                f"Bạn còn việc \"{content[:120]}\" đang mở nè, muốn làm tiếp cùng Berry không?"
+            ),
             emotion="to_mo",
             action="nghieng_dau",
             intensity=0.62,
@@ -1075,7 +1089,9 @@ class ProactiveEngine:
             return None
         self._notified_keys.add(dedup_key)
         return CompanionReply(
-            reply=f"Tiến độ \"{content[:120]}\" tới đâu rồi? Nếu cần gỡ vướng cứ gọi Berry nhé.",
+            reply=config.adapt_legacy_vietnamese(
+                f"Tiến độ \"{content[:120]}\" tới đâu rồi? Nếu cần gỡ vướng cứ gọi Berry nhé."
+            ),
             emotion="quan_tam",
             action="nghieng_dau",
             intensity=0.60,
@@ -1286,7 +1302,7 @@ class ProactiveEngine:
             self._recent_styles.append(str(line["style"]))
             del self._recent_styles[:-12]
         return CompanionReply(
-            reply=line["reply"],
+            reply=config.adapt_legacy_vietnamese(line["reply"]),
             emotion=line["emotion"],
             action=line["action"],
             intensity=line["intensity"],
@@ -1640,7 +1656,7 @@ class IdlePoutController:
         if len(recent) > 8:
             del recent[:-8]
         return CompanionReply(
-            reply=chosen["reply"],
+            reply=config.adapt_legacy_vietnamese(chosen["reply"]),
             emotion=chosen["emotion"],
             action=chosen["action"],
             intensity=float(chosen["intensity"]),
@@ -1667,7 +1683,7 @@ class IdlePoutController:
         recent.append(chosen)
         if len(recent) > 8:
             del recent[:-8]
-        return chosen
+        return config.adapt_legacy_vietnamese(chosen)
 
     def evaluate(
         self,

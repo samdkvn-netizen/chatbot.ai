@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core import config as config_module
 from core import memory as memory_module
 from core import personality as personality_module
 
@@ -67,13 +68,21 @@ _TRAIT_LABELS: dict[str, str] = {
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, values: dict, parent=None, *, db_path=None) -> None:
+    def __init__(
+        self,
+        values: dict,
+        parent=None,
+        *,
+        db_path=None,
+        initial_tab: int = 0,
+    ) -> None:
         super().__init__(parent)
         self._db_path = db_path
-        self.setWindowTitle("Berry — Cài đặt")
+        comm_init = config_module.CommunicationSettings.from_dict(values)
+        self.setWindowTitle(f"{comm_init.char_name} — Cài đặt")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setStyleSheet(STYLE)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(480)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -83,6 +92,10 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._build_behavior_tab(values), "Hành vi & Hiển thị")
         tabs.addTab(self._build_intelligence_tab(values), "Trí thông minh & Tính cách")
         tabs.addTab(self._build_memory_tab(), "Quản lý ký ức")
+        tabs.addTab(self._build_communication_tab(values), "Giao tiếp & Xưng hô")
+        if 0 <= int(initial_tab) < tabs.count():
+            tabs.setCurrentIndex(int(initial_tab))
+        self._tabs = tabs
         layout.addWidget(tabs)
 
         buttons = QDialogButtonBox(
@@ -336,11 +349,148 @@ class SettingsDialog(QDialog):
             )
             self.refresh_memory_list()
 
+    def _build_communication_tab(self, values: dict) -> QWidget:
+        page = QWidget(self)
+        root = QVBoxLayout(page)
+        root.setSpacing(8)
+
+        comm = config_module.CommunicationSettings.from_dict(values)
+        form = QFormLayout()
+        form.setSpacing(7)
+
+        self._comm_char_name = QLineEdit(comm.char_name)
+        self._comm_char_name.setMaxLength(config_module.COMM_NAME_MAX_LEN)
+        self._comm_char_name.setPlaceholderText("Mặc định: Berry")
+        form.addRow("Tên nhân vật:", self._comm_char_name)
+
+        note = QLabel(
+            "Đổi tên sẽ cập nhật lời thoại & hiển thị; từ khóa gọi dậy qua mic vẫn giữ là 'Berry'."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #8fb3cc; font-size: 11px;")
+        form.addRow("", note)
+
+        self._comm_user_name = QLineEdit(comm.user_name)
+        self._comm_user_name.setMaxLength(config_module.COMM_NAME_MAX_LEN)
+        self._comm_user_name.setPlaceholderText("Để trống nếu không muốn gọi tên riêng")
+        form.addRow("Tên / biệt danh của bạn:", self._comm_user_name)
+
+        self._comm_preset = QComboBox()
+        for key, label in config_module.COMM_PRESET_LABELS:
+            self._comm_preset.addItem(label, key)
+        p_idx = self._comm_preset.findData(comm.preset)
+        self._comm_preset.setCurrentIndex(max(0, p_idx))
+        form.addRow("Mẫu xưng hô nhanh:", self._comm_preset)
+
+        self._comm_bot_pronoun = QLineEdit(comm.bot_pronoun)
+        self._comm_bot_pronoun.setMaxLength(config_module.COMM_PRONOUN_MAX_LEN)
+        self._comm_bot_pronoun.setPlaceholderText("Mặc định: mình")
+        form.addRow("Nhân vật tự xưng:", self._comm_bot_pronoun)
+
+        self._comm_user_pronoun = QLineEdit(comm.user_pronoun)
+        self._comm_user_pronoun.setMaxLength(config_module.COMM_PRONOUN_MAX_LEN)
+        self._comm_user_pronoun.setPlaceholderText("Mặc định: bạn")
+        form.addRow("Gọi bạn là:", self._comm_user_pronoun)
+
+        root.addLayout(form)
+
+        preview_title = QLabel("Xem trước trực tiếp:")
+        preview_title.setStyleSheet("font-weight: bold; color: #7ae0ff;")
+        root.addWidget(preview_title)
+
+        self._comm_preview = QLabel("")
+        self._comm_preview.setWordWrap(True)
+        self._comm_preview.setStyleSheet(
+            "background: #121926; border: 1px solid #26384f; "
+            "border-radius: 8px; padding: 8px 10px; color: #e6f4ff;"
+        )
+        root.addWidget(self._comm_preview)
+
+        self._reset_chat_cb = QCheckBox("Bắt đầu đoạn chat mới sau khi lưu")
+        self._reset_chat_cb.setChecked(False)
+        root.addWidget(self._reset_chat_cb)
+
+        btn_row = QHBoxLayout()
+        btn_reset = QPushButton("Khôi phục mặc định")
+        btn_reset.clicked.connect(self._reset_communication_defaults)
+        btn_row.addWidget(btn_reset)
+        btn_row.addStretch(1)
+        root.addLayout(btn_row)
+        root.addStretch(1)
+
+        self._comm_syncing = False
+        self._comm_preset.currentIndexChanged.connect(self._on_comm_preset_changed)
+        self._comm_bot_pronoun.textEdited.connect(self._on_comm_pronoun_edited)
+        self._comm_user_pronoun.textEdited.connect(self._on_comm_pronoun_edited)
+        self._comm_char_name.textChanged.connect(self._refresh_comm_preview)
+        self._comm_user_name.textChanged.connect(self._refresh_comm_preview)
+        self._comm_bot_pronoun.textChanged.connect(self._refresh_comm_preview)
+        self._comm_user_pronoun.textChanged.connect(self._refresh_comm_preview)
+        self._refresh_comm_preview()
+        return page
+
+    def _current_comm_settings(self) -> config_module.CommunicationSettings:
+        return config_module.CommunicationSettings.from_dict(
+            {
+                "char_name": self._comm_char_name.text(),
+                "user_name": self._comm_user_name.text(),
+                "preset": self._comm_preset.currentData() or "custom",
+                "bot_pronoun": self._comm_bot_pronoun.text(),
+                "user_pronoun": self._comm_user_pronoun.text(),
+            }
+        )
+
+    def _on_comm_preset_changed(self) -> None:
+        if getattr(self, "_comm_syncing", False):
+            return
+        key = str(self._comm_preset.currentData() or "")
+        if key in config_module.COMM_PRESETS:
+            bot_p, user_p = config_module.COMM_PRESETS[key]
+            self._comm_syncing = True
+            try:
+                self._comm_bot_pronoun.setText(bot_p)
+                self._comm_user_pronoun.setText(user_p)
+            finally:
+                self._comm_syncing = False
+        self._refresh_comm_preview()
+
+    def _on_comm_pronoun_edited(self) -> None:
+        if getattr(self, "_comm_syncing", False):
+            return
+        idx = self._comm_preset.findData("custom")
+        if idx >= 0 and self._comm_preset.currentIndex() != idx:
+            self._comm_syncing = True
+            try:
+                self._comm_preset.setCurrentIndex(idx)
+            finally:
+                self._comm_syncing = False
+        self._refresh_comm_preview()
+
+    def _reset_communication_defaults(self) -> None:
+        self._comm_syncing = True
+        try:
+            self._comm_char_name.setText(config_module.COMM_DEFAULT_CHAR_NAME)
+            self._comm_user_name.setText("")
+            idx = self._comm_preset.findData("friendly")
+            if idx >= 0:
+                self._comm_preset.setCurrentIndex(idx)
+            self._comm_bot_pronoun.setText(config_module.COMM_DEFAULT_BOT_PRONOUN)
+            self._comm_user_pronoun.setText(config_module.COMM_DEFAULT_USER_PRONOUN)
+        finally:
+            self._comm_syncing = False
+        self._refresh_comm_preview()
+
+    def _refresh_comm_preview(self) -> None:
+        comm = self._current_comm_settings()
+        greet, pout = config_module.preview_communication_lines(comm)
+        self._comm_preview.setText(f"• Chào: {greet}\n• Bắt chuyện: {pout}")
+
     def values(self) -> dict:
         traits = {
             name: round(box.value() / 100.0, 2)
             for name, box in self._trait_boxes.items()
         }
+        comm = self._current_comm_settings()
         return {
             "voice_enabled": self._voice.isChecked(),
             "quiet_mode": self._quiet.isChecked(),
@@ -366,4 +516,6 @@ class SettingsDialog(QDialog):
             "context_intelligence_enabled": self._context_intel.isChecked(),
             "emotional_response_enabled": self._emotional_resp.isChecked(),
             "personality_traits": traits,
+            "communication": comm.to_dict(),
+            "reset_chat_after_save": self._reset_chat_cb.isChecked(),
         }
