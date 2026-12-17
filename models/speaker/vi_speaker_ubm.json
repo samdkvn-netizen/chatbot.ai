@@ -1,0 +1,398 @@
+{
+  "seconds": 1.2,
+  "components": 32,
+  "dim": 40,
+  "frames": 5398,
+  "files": [
+    {
+      "file": "scan_speaker_001.wav",
+      "seconds": 3.68,
+      "voiced_frames": 105,
+      "used_frames": 105
+    },
+    {
+      "file": "scan_speaker_002.wav",
+      "seconds": 3.71,
+      "voiced_frames": 103,
+      "used_frames": 103
+    },
+    {
+      "file": "scan_speaker_003.wav",
+      "seconds": 2.96,
+      "voiced_frames": 80,
+      "used_frames": 80
+    },
+    {
+      "file": "scan_speaker_004.wav",
+      "seconds": 3.25,
+      "voiced_frames": 92,
+      "used_frames": 92
+    },
+    {
+      "file": "scan_speaker_005.wav",
+      "seconds": 2.69,
+      "voiced_frames": 73,
+      "used_frames": 73
+    },
+    {
+      "file": "scan_speaker_006.wav",
+      "seconds": 3.7,
+      "voiced_frames": 103,
+      "used_frames": 103
+    },
+    {
+      "file": "scan_speaker_007.wav",
+      "seconds": 2.77,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_008.wav",
+      "seconds": 4.14,
+      "voiced_frames": 118,
+      "used_frames": 118
+    },
+    {
+      "file": "scan_speaker_009.wav",
+      "seconds": 3.3,
+      "voiced_frames": 91,
+      "used_frames": 91
+    },
+    {
+      "file": "scan_speaker_010.wav",
+      "seconds": 3.12,
+      "voiced_frames": 89,
+      "used_frames": 89
+    },
+    {
+      "file": "scan_speaker_011.wav",
+      "seconds": 2.94,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_012.wav",
+      "seconds": 3.54,
+      "voiced_frames": 92,
+      "used_frames": 92
+    },
+    {
+      "file": "scan_speaker_013.wav",
+      "seconds": 2.96,
+      "voiced_frames": 72,
+      "used_frames": 72
+    },
+    {
+      "file": "scan_speaker_014.wav",
+      "seconds": 3.15,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_015.wav",
+      "seconds": 2.83,
+      "voiced_frames": 74,
+      "used_frames": 74
+    },
+    {
+      "file": "scan_speaker_016.wav",
+      "seconds": 3.44,
+      "voiced_frames": 73,
+      "used_frames": 73
+    },
+    {
+      "file": "scan_speaker_017.wav",
+      "seconds": 3.34,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_018.wav",
+      "seconds": 3.12,
+      "voiced_frames": 83,
+      "used_frames": 83
+    },
+    {
+      "file": "scan_speaker_019.wav",
+      "seconds": 2.85,
+      "voiced_frames": 79,
+      "used_frames": 79
+    },
+    {
+      "file": "scan_speaker_020.wav",
+      "seconds": 2.99,
+      "voiced_frames": 89,
+      "used_frames": 89
+    },
+    {
+      "file": "scan_speaker_021.wav",
+      "seconds": 3.09,
+      "voiced_frames": 90,
+      "used_frames": 90
+    },
+    {
+      "file": "scan_speaker_022.wav",
+      "seconds": 3.02,
+      "voiced_frames": 83,
+      "used_frames": 83
+    },
+    {
+      "file": "scan_speaker_023.wav",
+      "seconds": 3.44,
+      "voiced_frames": 95,
+      "used_frames": 95
+    },
+    {
+      "file": "scan_speaker_024.wav",
+      "seconds": 2.96,
+      "voiced_frames": 77,
+      "used_frames": 77
+    },
+    {
+      "file": "scan_speaker_025.wav",
+      "seconds": 3.26,
+      "voiced_frames": 85,
+      "used_frames": 85
+    },
+    {
+      "file": "scan_speaker_026.wav",
+      "seconds": 3.1,
+      "voiced_frames": 85,
+      "used_frames": 85
+    },
+    {
+      "file": "scan_speaker_027.wav",
+      "seconds": 3.63,
+      "voiced_frames": 99,
+      "used_frames": 99
+    },
+    {
+      "file": "scan_speaker_028.wav",
+      "seconds": 3.12,
+      "voiced_frames": 81,
+      "used_frames": 81
+    },
+    {
+      "file": "scan_speaker_029.wav",
+      "seconds": 3.17,
+      "voiced_frames": 87,
+      "used_frames": 87
+    },
+    {
+      "file": "scan_speaker_030.wav",
+      "seconds": 2.74,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_031.wav",
+      "seconds": 3.42,
+      "voiced_frames": 91,
+      "used_frames": 91
+    },
+    {
+      "file": "scan_speaker_032.wav",
+      "seconds": 3.31,
+      "voiced_frames": 93,
+      "used_frames": 93
+    },
+    {
+      "file": "scan_speaker_033.wav",
+      "seconds": 3.25,
+      "voiced_frames": 88,
+      "used_frames": 88
+    },
+    {
+      "file": "scan_speaker_034.wav",
+      "seconds": 3.95,
+      "voiced_frames": 77,
+      "used_frames": 77
+    },
+    {
+      "file": "scan_speaker_035.wav",
+      "seconds": 2.53,
+      "voiced_frames": 69,
+      "used_frames": 69
+    },
+    {
+      "file": "scan_speaker_036.wav",
+      "seconds": 2.82,
+      "voiced_frames": 73,
+      "used_frames": 73
+    },
+    {
+      "file": "scan_speaker_037.wav",
+      "seconds": 3.81,
+      "voiced_frames": 91,
+      "used_frames": 91
+    },
+    {
+      "file": "scan_speaker_038.wav",
+      "seconds": 3.44,
+      "voiced_frames": 93,
+      "used_frames": 93
+    },
+    {
+      "file": "scan_speaker_039.wav",
+      "seconds": 3.07,
+      "voiced_frames": 75,
+      "used_frames": 75
+    },
+    {
+      "file": "scan_speaker_040.wav",
+      "seconds": 3.73,
+      "voiced_frames": 106,
+      "used_frames": 106
+    },
+    {
+      "file": "scan_speaker_041.wav",
+      "seconds": 3.12,
+      "voiced_frames": 82,
+      "used_frames": 82
+    },
+    {
+      "file": "scan_speaker_042.wav",
+      "seconds": 3.55,
+      "voiced_frames": 95,
+      "used_frames": 95
+    },
+    {
+      "file": "scan_speaker_043.wav",
+      "seconds": 2.94,
+      "voiced_frames": 77,
+      "used_frames": 77
+    },
+    {
+      "file": "scan_speaker_044.wav",
+      "seconds": 2.67,
+      "voiced_frames": 73,
+      "used_frames": 73
+    },
+    {
+      "file": "scan_speaker_045.wav",
+      "seconds": 3.12,
+      "voiced_frames": 84,
+      "used_frames": 84
+    },
+    {
+      "file": "scan_speaker_046.wav",
+      "seconds": 3.28,
+      "voiced_frames": 86,
+      "used_frames": 86
+    },
+    {
+      "file": "scan_speaker_047.wav",
+      "seconds": 2.75,
+      "voiced_frames": 74,
+      "used_frames": 74
+    },
+    {
+      "file": "scan_speaker_048.wav",
+      "seconds": 3.02,
+      "voiced_frames": 83,
+      "used_frames": 83
+    },
+    {
+      "file": "scan_speaker_049.wav",
+      "seconds": 2.9,
+      "voiced_frames": 70,
+      "used_frames": 70
+    },
+    {
+      "file": "scan_speaker_050.wav",
+      "seconds": 3.06,
+      "voiced_frames": 83,
+      "used_frames": 83
+    },
+    {
+      "file": "scan_speaker_051.wav",
+      "seconds": 3.18,
+      "voiced_frames": 91,
+      "used_frames": 91
+    },
+    {
+      "file": "scan_speaker_052.wav",
+      "seconds": 2.99,
+      "voiced_frames": 78,
+      "used_frames": 78
+    },
+    {
+      "file": "scan_speaker_053.wav",
+      "seconds": 3.04,
+      "voiced_frames": 81,
+      "used_frames": 81
+    },
+    {
+      "file": "scan_speaker_054.wav",
+      "seconds": 2.9,
+      "voiced_frames": 76,
+      "used_frames": 76
+    },
+    {
+      "file": "scan_speaker_055.wav",
+      "seconds": 3.22,
+      "voiced_frames": 82,
+      "used_frames": 82
+    },
+    {
+      "file": "scan_speaker_056.wav",
+      "seconds": 3.17,
+      "voiced_frames": 84,
+      "used_frames": 84
+    },
+    {
+      "file": "scan_speaker_057.wav",
+      "seconds": 3.3,
+      "voiced_frames": 90,
+      "used_frames": 90
+    },
+    {
+      "file": "scan_speaker_058.wav",
+      "seconds": 3.26,
+      "voiced_frames": 88,
+      "used_frames": 88
+    },
+    {
+      "file": "scan_speaker_059.wav",
+      "seconds": 2.96,
+      "voiced_frames": 79,
+      "used_frames": 79
+    },
+    {
+      "file": "scan_speaker_060.wav",
+      "seconds": 2.78,
+      "voiced_frames": 77,
+      "used_frames": 77
+    },
+    {
+      "file": "scan_speaker_061.wav",
+      "seconds": 3.07,
+      "voiced_frames": 85,
+      "used_frames": 85
+    },
+    {
+      "file": "scan_speaker_062.wav",
+      "seconds": 3.84,
+      "voiced_frames": 82,
+      "used_frames": 82
+    },
+    {
+      "file": "scan_speaker_063.wav",
+      "seconds": 2.56,
+      "voiced_frames": 73,
+      "used_frames": 73
+    },
+    {
+      "file": "scan_speaker_064.wav",
+      "seconds": 3.1,
+      "voiced_frames": 91,
+      "used_frames": 91
+    }
+  ],
+  "background_dirs": [
+    "data\\voice\\comparison\\vivos_scan"
+  ],
+  "excluded": [
+    "scan_speaker_000"
+  ]
+}

@@ -1,0 +1,43 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Dữ liệu cá nhân & runtime (KHÔNG push lên GitHub)
+data/
+.berry_last_greet
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# Model AI & thư viện binary nặng (tải riêng khi setup)
+models/tts/*.onnx
+models/tts/*.onnx.json
+models/tts/.cache/
+models/stt/
+vendor/
+
+# Bí mật & biến môi trường
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.bin
+
+# Thư mục tạm, backup, đóng gói & IDE/Agent cục bộ
+.tmp_*/
+.ui_smoke_tmp/
+backups/
+wheels/
+.deep-copilot/
+.vscode/
+opencode.json
+*.bak
+*.bak_*
