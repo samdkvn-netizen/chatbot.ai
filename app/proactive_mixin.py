@@ -1023,7 +1023,7 @@ class ProactiveMixin:
             log.info(
                 "Proactive [%s]: %s",
                 line.topic or "general",
-                line.reply[:90],
+                line.reply[:220],
             )
             return True
         except Exception:

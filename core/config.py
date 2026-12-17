@@ -72,16 +72,16 @@ try:
     )
 except ValueError:
     TTS_SPEECH_RATE = 1.06
-# Hệ số tăng tốc độ nói Piper (nhân vào length_scale; < 1.0 là nói nhanh hơn ~11%).
-# Giới hạn dưới PIPER_MIN_LENGTH_SCALE=0.82 để tránh dính chữ tiếng Việt.
+# Hệ số tăng tốc độ nói Piper (nhân vào length_scale; < 1.0 là nói nhanh hơn).
+# 0.80 nhanh hơn ~10.1% so với mức 0.89 trước đó; chặn sàn 0.78 để vẫn rõ chữ tiếng Việt.
 try:
     PIPER_LENGTH_SCALE_FACTOR = max(
-        0.80, min(1.15, float(os.environ.get("BERRY_PIPER_LENGTH_SCALE_FACTOR", "0.89")))
+        0.72, min(1.15, float(os.environ.get("BERRY_PIPER_LENGTH_SCALE_FACTOR", "0.80")))
     )
 except ValueError:
-    PIPER_LENGTH_SCALE_FACTOR = 0.89
-PIPER_MIN_LENGTH_SCALE = 0.82
-PIPER_MAX_CHUNK_PAUSE_MS = 180
+    PIPER_LENGTH_SCALE_FACTOR = 0.80
+PIPER_MIN_LENGTH_SCALE = 0.78
+PIPER_MAX_CHUNK_PAUSE_MS = 160
 
 VOICE_PROFILE_PATH = DATA / "voice_profile.json"
 
@@ -327,10 +327,10 @@ except ValueError:
     PROACTIVE_LLM_TIMEOUT = 30.0
 try:
     PROACTIVE_LLM_NUM_PREDICT = max(
-        30, min(200, int(os.environ.get("BERRY_PROACTIVE_LLM_NUM_PREDICT", "90")))
+        30, min(240, int(os.environ.get("BERRY_PROACTIVE_LLM_NUM_PREDICT", "140")))
     )
 except ValueError:
-    PROACTIVE_LLM_NUM_PREDICT = 90
+    PROACTIVE_LLM_NUM_PREDICT = 140
 try:
     PROACTIVE_LLM_PROBABILITY = min(
         1.0, max(0.0, float(os.environ.get("BERRY_PROACTIVE_LLM_PROBABILITY", "0.35")))

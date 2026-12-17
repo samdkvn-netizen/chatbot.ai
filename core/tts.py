@@ -554,12 +554,12 @@ def _synthesis_config(emotion: str | None):
     from piper import SynthesisConfig
 
     params = _PROFILE.synth_params(emotion)
-    factor = float(getattr(config, "PIPER_LENGTH_SCALE_FACTOR", 0.89))
-    min_ls = float(getattr(config, "PIPER_MIN_LENGTH_SCALE", 0.82))
+    factor = float(getattr(config, "PIPER_LENGTH_SCALE_FACTOR", 0.80))
+    min_ls = float(getattr(config, "PIPER_MIN_LENGTH_SCALE", 0.78))
     length_scale = round(max(min_ls, params.length_scale * factor), 4)
     pause_ms = int(params.pause_ms)
     if pause_ms > 220:
-        pause_ms = min(pause_ms, int(getattr(config, "PIPER_MAX_CHUNK_PAUSE_MS", 180)))
+        pause_ms = min(pause_ms, int(getattr(config, "PIPER_MAX_CHUNK_PAUSE_MS", 160)))
     return (
         SynthesisConfig(
             speaker_id=params.speaker_id,

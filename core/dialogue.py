@@ -424,7 +424,7 @@ def validate_line(
 
 
 
-DEFAULT_NUM_PREDICT = int(getattr(config, "PROACTIVE_LLM_NUM_PREDICT", 90))
+DEFAULT_NUM_PREDICT = int(getattr(config, "PROACTIVE_LLM_NUM_PREDICT", 140))
 
 
 def generate_reply(
@@ -457,8 +457,9 @@ def generate_reply(
             options={
                 "num_ctx": config.LLM_NUM_CTX,
                 "num_predict": int(num_predict),
-                "temperature": 0.95,
+                "temperature": 0.78,
                 "top_p": 0.9,
+                "top_k": 40,
             },
         )
         try:
