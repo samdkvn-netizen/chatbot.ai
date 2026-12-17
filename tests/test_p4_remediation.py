@@ -239,8 +239,12 @@ class DataDirAndGitignoreTests(unittest.TestCase):
 
     def test_gitignore_protects_secrets_and_keys_keeps_example(self) -> None:
         gi = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        for rule in (".env", ".env.*", "!.env.example", "*.log", "*.key", "*.bin", "data/berry.db"):
+        for rule in (".env", ".env.*", "!.env.example", "*.log", "*.key", "*.bin"):
             self.assertIn(rule, gi)
+        self.assertTrue(
+            "data/" in gi or "data/berry.db" in gi,
+            "data/ hoặc data/berry.db phải có trong .gitignore",
+        )
 
 
 class MciPathValidationTests(unittest.TestCase):
