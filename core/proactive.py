@@ -1364,3 +1364,463 @@ CREATE TABLE IF NOT EXISTS proactive_history (
     created_at TEXT NOT NULL
 );
 """
+
+
+# ---------------------------------------------------------------------------
+# Idle Pout & Auto-Hide Controller (gọi 2 nhịp -> dỗi tự ẩn -> đánh thức trách móc)
+# ---------------------------------------------------------------------------
+
+
+class IdlePoutState(str, Enum):
+    ACTIVE = "ACTIVE"
+    NUDGE_1 = "NUDGE_1"
+    NUDGE_2 = "NUDGE_2"
+    HIDING = "HIDING"
+    HIDDEN = "HIDDEN"
+    WAKING_SCOLD = "WAKING_SCOLD"
+
+
+@dataclass(frozen=True)
+class IdlePoutSettings:
+    enabled: bool = True
+    nudge_1_sec: float = 20.0
+    nudge_2_sec: float = 40.0
+    hide_sec: float = 60.0
+    scold_hold_sec: float = 4.0
+    use_llm_nudge2: bool = True
+    keep_wake_word: bool = True
+    hotkey: str = "Ctrl+Alt+B"
+
+    @classmethod
+    def from_config(cls) -> "IdlePoutSettings":
+        n1 = max(5.0, float(getattr(config, "IDLE_POUT_NUDGE_1_SEC", 20.0)))
+        n2 = max(n1 + 5.0, float(getattr(config, "IDLE_POUT_NUDGE_2_SEC", 40.0)))
+        hd = max(n2 + 5.0, float(getattr(config, "IDLE_POUT_HIDE_SEC", 60.0)))
+        hold = max(2.0, min(8.0, float(getattr(config, "IDLE_POUT_SCOLD_HOLD_SEC", 4.0))))
+        return cls(
+            enabled=bool(getattr(config, "IDLE_POUT_ENABLED", True)),
+            nudge_1_sec=n1,
+            nudge_2_sec=n2,
+            hide_sec=hd,
+            scold_hold_sec=hold,
+            use_llm_nudge2=bool(getattr(config, "IDLE_POUT_USE_LLM_NUDGE2", True)),
+            keep_wake_word=bool(getattr(config, "IDLE_POUT_KEEP_WAKE_WORD", True)),
+            hotkey=str(getattr(config, "IDLE_POUT_HOTKEY", "Ctrl+Alt+B") or "").strip(),
+        )
+
+
+@dataclass
+class PoutSnapshot:
+    nudges_sent: int = 0
+    last_nudge_text: str = ""
+    hidden_at_mono: float = 0.0
+
+
+_POUT_NUDGE_1_LINES: tuple[dict, ...] = (
+    dict(
+        reply="Này, bạn còn ở đó không thế?",
+        emotion="to_mo",
+        action="nghieng_to_mo",
+        intensity=0.64,
+    ),
+    dict(
+        reply="Ê, đang bận gì mà im ắng thế?",
+        emotion="to_mo",
+        action="nhin_quanh",
+        intensity=0.62,
+    ),
+    dict(
+        reply="Ơi, ngồi nãy giờ mà chưa thấy bạn nói gì luôn nè.",
+        emotion="vui",
+        action="nhay_mat",
+        intensity=0.60,
+    ),
+    dict(
+        reply="Alo alo, bạn còn ngồi trước máy không đó?",
+        emotion="to_mo",
+        action="nghieng_dau",
+        intensity=0.64,
+    ),
+    dict(
+        reply="Này bạn ơi, sao tự dưng im re vậy?",
+        emotion="to_mo",
+        action="nghieng_to_mo",
+        intensity=0.62,
+    ),
+    dict(
+        reply="Có ai ở nhà không ta, mình ngồi đợi từ nãy giờ nè.",
+        emotion="vui",
+        action="nhun_nhay",
+        intensity=0.60,
+    ),
+)
+
+_POUT_NUDGE_2_LINES: tuple[dict, ...] = (
+    dict(
+        reply="Gọi thêm lần nữa nè, bạn định bơ mình thật đấy à?",
+        emotion="tinh_nghich",
+        action="lam_nung",
+        intensity=0.70,
+    ),
+    dict(
+        reply="Này, mình hỏi lần hai rồi đó nha, không trả lời là mình dỗi thật á!",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.72,
+    ),
+    dict(
+        reply="Ủa, sao gọi mãi mà không thèm ngó mình một cái vậy?",
+        emotion="lam_nung",
+        action="lam_nung",
+        intensity=0.68,
+    ),
+    dict(
+        reply="Bạn đang tập trung lắm hả, hay cố tình làm ngơ mình đó?",
+        emotion="tinh_nghich",
+        action="nghieng_to_mo",
+        intensity=0.68,
+    ),
+    dict(
+        reply="Này ơi, thêm chút nữa mà vẫn im là mình trốn đi luôn đó nha.",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.70,
+    ),
+    dict(
+        reply="Mình gọi tới lần hai rồi nè, quay lại nói với mình một câu đi!",
+        emotion="lam_nung",
+        action="lam_nung",
+        intensity=0.68,
+    ),
+)
+
+_POUT_HIDING_LINES: tuple[dict, ...] = (
+    dict(
+        reply="Gọi hai lần mà lơ mình luôn… thôi mình dỗi, trốn xuống góc nhỏ đây, lúc nào cần thì gọi nha.",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.76,
+    ),
+    dict(
+        reply="Hừm, bị bơ đẹp rồi! Mình đi trốn tạm dưới khay đây, khi nào nhớ thì gọi Berry nha.",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.76,
+    ),
+    dict(
+        reply="Thôi được rồi, không thèm nói chuyện với mình nữa chứ gì. Mình ẩn đi đây, cần thì gọi lại nhé!",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.74,
+    ),
+    dict(
+        reply="Bơ mình lâu quá trời luôn… mình dỗi rồi, trốn xuống khay hệ thống nghỉ chút đây.",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.74,
+    ),
+    dict(
+        reply="Gọi mãi chẳng ai thưa, tủi thân ghê. Mình tạm ẩn đây, lúc nào rảnh gọi Berry nhé.",
+        emotion="gian_doi",
+        action="cai_yeu",
+        intensity=0.72,
+    ),
+)
+
+_POUT_SCOLD_TEMPLATES_2: tuple[str, ...] = (
+    "Hừm, nãy mình gọi tận {n} lần mà bạn bơ đẹp, giờ mới chịu gọi mình đó hả!",
+    "Biết ngay thế nào cũng nhớ ra mình mà! Nãy gọi {n} lần không thèm trả lời luôn đó.",
+    "Ủa giờ mới gọi Berry à? Lúc nãy mình gọi {n} lần mà bạn lơ đẹp luôn á!",
+    "Hừm, dỗi nhẹ 3 giây nha! Nãy mình gọi tới {n} lần mà im re, giờ mới chịu gọi lại.",
+)
+
+_POUT_SCOLD_TEMPLATES_WITH_QUOTE: tuple[str, ...] = (
+    "Hừm, nãy mình vừa hỏi \"{quote}\" mà bạn bơ luôn, giờ mới chịu gọi lại đó hả!",
+    "Nãy mình gọi {n} lần, hỏi \"{quote}\" cũng chẳng thèm thưa, giờ mới nhớ tới Berry à!",
+)
+
+_POUT_SCOLD_TEMPLATES_GENERIC: tuple[str, ...] = (
+    "Hừm, bỏ mình trốn dưới góc nhỏ nãy giờ, giờ mới chịu gọi lại đó hả!",
+    "Giờ mới nhớ tới Berry à? Mình dỗi nhẹ một chút thôi đó nha.",
+    "Lâu rồi mới thấy gọi lại nè, lần sau đừng bơ mình nữa nhé!",
+)
+
+
+def _compact_quote(text: str, max_len: int = 44) -> str:
+    clean = " ".join((text or "").strip().split())
+    if not clean:
+        return ""
+    if len(clean) <= max_len:
+        return clean
+    return clean[: max_len - 1].rstrip(" ,.;:!?") + "…"
+
+
+class IdlePoutController:
+    """Máy trạng thái gọn cho cơ chế gọi 2 nhịp -> dỗi ẩn xuống khay -> trách móc khi gọi lại."""
+
+    def __init__(
+        self,
+        settings: IdlePoutSettings | None = None,
+        rng: random.Random | None = None,
+    ) -> None:
+        self._settings = settings or IdlePoutSettings.from_config()
+        self._rng = rng or random.Random()
+        self._state = IdlePoutState.ACTIVE
+        self._snapshot = PoutSnapshot()
+        self._recent_by_bucket: dict[str, list[str]] = {
+            "nudge1": [],
+            "nudge2": [],
+            "hiding": [],
+            "scold": [],
+        }
+
+    @property
+    def state(self) -> IdlePoutState:
+        return self._state
+
+    @property
+    def settings(self) -> IdlePoutSettings:
+        return self._settings
+
+    @property
+    def snapshot(self) -> PoutSnapshot:
+        return self._snapshot
+
+    @property
+    def is_hidden(self) -> bool:
+        return self._state == IdlePoutState.HIDDEN
+
+    @property
+    def is_pouting_flow(self) -> bool:
+        return self._state in (
+            IdlePoutState.NUDGE_1,
+            IdlePoutState.NUDGE_2,
+            IdlePoutState.HIDING,
+            IdlePoutState.HIDDEN,
+        )
+
+    def configure(self, **kwargs) -> IdlePoutSettings:
+        cur = self._settings
+        enabled = bool(kwargs.get("enabled", cur.enabled))
+        n1 = max(5.0, float(kwargs.get("nudge_1_sec", cur.nudge_1_sec)))
+        n2 = max(n1 + 5.0, float(kwargs.get("nudge_2_sec", cur.nudge_2_sec)))
+        hd = max(n2 + 5.0, float(kwargs.get("hide_sec", cur.hide_sec)))
+        hold = max(2.0, min(8.0, float(kwargs.get("scold_hold_sec", cur.scold_hold_sec))))
+        use_llm = bool(kwargs.get("use_llm_nudge2", cur.use_llm_nudge2))
+        keep_ww = bool(kwargs.get("keep_wake_word", cur.keep_wake_word))
+        hotkey = str(kwargs.get("hotkey", cur.hotkey) or "").strip()
+        self._settings = IdlePoutSettings(
+            enabled=enabled,
+            nudge_1_sec=n1,
+            nudge_2_sec=n2,
+            hide_sec=hd,
+            scold_hold_sec=hold,
+            use_llm_nudge2=use_llm,
+            keep_wake_word=keep_ww,
+            hotkey=hotkey,
+        )
+        if not enabled and self._state in (
+            IdlePoutState.NUDGE_1,
+            IdlePoutState.NUDGE_2,
+            IdlePoutState.HIDING,
+        ):
+            self._state = IdlePoutState.ACTIVE
+            self._snapshot = PoutSnapshot()
+        return self._settings
+
+    def _pick_from_bank(
+        self, bucket: str, bank: tuple[dict, ...], topic: str, tone: str
+    ) -> CompanionReply:
+        recent = self._recent_by_bucket.setdefault(bucket, [])
+        candidates = [item for item in bank if item["reply"] not in recent[-4:]]
+        if not candidates:
+            candidates = list(bank)
+        chosen = self._rng.choice(candidates)
+        recent.append(chosen["reply"])
+        if len(recent) > 8:
+            del recent[:-8]
+        return CompanionReply(
+            reply=chosen["reply"],
+            emotion=chosen["emotion"],
+            action=chosen["action"],
+            intensity=float(chosen["intensity"]),
+            topic=topic,
+        )
+
+    def _pick_scold_text(self) -> str:
+        recent = self._recent_by_bucket.setdefault("scold", [])
+        n = int(self._snapshot.nudges_sent)
+        quote = _compact_quote(self._snapshot.last_nudge_text)
+        pool: list[str] = []
+        if n >= 1 and quote:
+            pool.extend(
+                tpl.format(n=n, quote=quote) for tpl in _POUT_SCOLD_TEMPLATES_WITH_QUOTE
+            )
+        if n >= 2:
+            pool.extend(tpl.format(n=n) for tpl in _POUT_SCOLD_TEMPLATES_2)
+        if not pool:
+            pool.extend(_POUT_SCOLD_TEMPLATES_GENERIC)
+        candidates = [txt for txt in pool if txt not in recent[-3:]]
+        if not candidates:
+            candidates = pool
+        chosen = self._rng.choice(candidates)
+        recent.append(chosen)
+        if len(recent) > 8:
+            del recent[:-8]
+        return chosen
+
+    def evaluate(
+        self,
+        idle_seconds: float,
+        *,
+        busy: bool = False,
+        quiet: bool = False,
+        fullscreen: bool = False,
+        now_mono: float | None = None,
+    ) -> tuple[IdlePoutState, CompanionReply | None]:
+        """Đánh giá tiến trình dỗi ở nhịp 1s; chỉ trả CompanionReply khi đổi bước."""
+        del now_mono
+        if not self._settings.enabled or busy or quiet or fullscreen:
+            return self._state, None
+        if self._state in (
+            IdlePoutState.HIDING,
+            IdlePoutState.HIDDEN,
+            IdlePoutState.WAKING_SCOLD,
+        ):
+            return self._state, None
+
+        idle = max(0.0, float(idle_seconds))
+        if self._state == IdlePoutState.ACTIVE and idle >= self._settings.nudge_1_sec:
+            self._state = IdlePoutState.NUDGE_1
+            line = self._pick_from_bank(
+                "nudge1", _POUT_NUDGE_1_LINES, "idle_pout_nudge_1", "curious"
+            )
+            self._snapshot = PoutSnapshot(nudges_sent=1, last_nudge_text=line.reply)
+            return self._state, line
+
+        if self._state == IdlePoutState.NUDGE_1 and idle >= self._settings.nudge_2_sec:
+            self._state = IdlePoutState.NUDGE_2
+            line = self._pick_from_bank(
+                "nudge2", _POUT_NUDGE_2_LINES, "idle_pout_nudge_2", "tease"
+            )
+            self._snapshot.nudges_sent = 2
+            self._snapshot.last_nudge_text = line.reply
+            return self._state, line
+
+        if self._state == IdlePoutState.NUDGE_2 and idle >= self._settings.hide_sec:
+            self._state = IdlePoutState.HIDING
+            line = self._pick_from_bank(
+                "hiding", _POUT_HIDING_LINES, "idle_pout_hiding", "pout"
+            )
+            return self._state, line
+
+        return self._state, None
+
+    def record_custom_nudge(self, text: str) -> None:
+        clean = (text or "").strip()
+        if clean:
+            self._snapshot.last_nudge_text = clean
+
+    def mark_hidden(self, now_mono: float | None = None) -> None:
+        self._state = IdlePoutState.HIDDEN
+        self._snapshot.hidden_at_mono = (
+            time.monotonic() if now_mono is None else float(now_mono)
+        )
+
+    def wake(
+        self,
+        *,
+        now_mono: float | None = None,
+        source: str = "tray",
+    ) -> CompanionReply | None:
+        del now_mono, source
+        if self._state != IdlePoutState.HIDDEN:
+            self._state = IdlePoutState.ACTIVE
+            self._snapshot = PoutSnapshot()
+            return None
+        self._state = IdlePoutState.WAKING_SCOLD
+        text = self._pick_scold_text()
+        return CompanionReply(
+            reply=text,
+            emotion="gian_doi",
+            action="cai_yeu",
+            intensity=0.76,
+            topic="idle_pout_scold",
+        )
+
+    def finish_scold(self) -> None:
+        if self._state == IdlePoutState.WAKING_SCOLD:
+            self._state = IdlePoutState.ACTIVE
+            self._snapshot = PoutSnapshot()
+
+    def note_activity(self) -> bool:
+        """Reset trạng thái khi người dùng tương tác. Trả True nếu vừa hủy tiến trình dỗi/ẩn."""
+        cancelled = self._state in (
+            IdlePoutState.NUDGE_1,
+            IdlePoutState.NUDGE_2,
+            IdlePoutState.HIDING,
+            IdlePoutState.WAKING_SCOLD,
+        )
+        if self._state != IdlePoutState.HIDDEN:
+            self._state = IdlePoutState.ACTIVE
+            self._snapshot = PoutSnapshot()
+        return cancelled
+
+
+def is_foreground_fullscreen() -> bool:
+    """True nếu cửa sổ đang focus trên Windows chạy chế độ toàn màn hình (game/video/slide)."""
+    import os
+
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        # 1. SHQueryUserNotificationState (QUNS_BUSY=2, D3D_FULL_SCREEN=3, PRESENTATION_MODE=4)
+        state_val = ctypes.c_int(0)
+        hr = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state_val))
+        if hr == 0 and state_val.value in (2, 3, 4):
+            return True
+
+        # 2. Kiểm tra hình học cửa sổ foreground (bỏ qua desktop/shell)
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        cls_buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls_buf, 64)
+        if cls_buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False
+
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return False
+
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        hmon = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+        if not hmon:
+            return False
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return False
+        mr = mi.rcMonitor
+        return (
+            rect.left <= mr.left
+            and rect.top <= mr.top
+            and rect.right >= mr.right
+            and rect.bottom >= mr.bottom
+            and (rect.right - rect.left) > 0
+            and (rect.bottom - rect.top) > 0
+        )
+    except Exception:
+        return False
+

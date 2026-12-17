@@ -8,7 +8,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QStyle, QSystemTrayIcon
+from PySide6.QtWidgets import QMenu, QStyle, QSystemTrayIcon
 
 from app.bootstrap import (
     PROCESSING_IDLE,
@@ -106,7 +106,7 @@ class ProactiveMixin:
         self._schedule_reset(9)
 
     def _ensure_tray_icon(self):
-        """Tạo tray icon dùng cho Windows Toast, chỉ khi hệ thống hỗ trợ."""
+        """Tạo tray icon dùng cho Windows Toast và đánh thức Berry khi đang ẩn."""
         tray = getattr(self, "_tray_icon", None)
         if tray is not None:
             return tray
@@ -122,12 +122,226 @@ class ProactiveMixin:
                     )
             tray = QSystemTrayIcon(icon)
             tray.setToolTip("Berry")
+            try:
+                menu = QMenu()
+                act_show = menu.addAction("Hiện Berry")
+                act_show.triggered.connect(lambda: self.wake_from_hidden(source="tray"))
+                act_chat = menu.addAction("Mở chat")
+                act_chat.triggered.connect(self._wake_and_open_chat)
+                menu.addSeparator()
+                act_quit = menu.addAction("Thoát")
+                act_quit.triggered.connect(self.close)
+                tray.setContextMenu(menu)
+                self._tray_menu = menu
+            except Exception:
+                log.debug("Không tạo được menu khay hệ thống", exc_info=True)
+            try:
+                tray.activated.connect(self._on_tray_activated)
+            except Exception:
+                log.debug("Không nối được tín hiệu tray.activated", exc_info=True)
             tray.show()
             self._tray_icon = tray
             return tray
         except Exception:
             log.debug("Không tạo được tray icon cho thông báo Windows", exc_info=True)
             return None
+
+    def _on_tray_activated(self, reason) -> None:
+        try:
+            reasons = (
+                QSystemTrayIcon.ActivationReason.Trigger,
+                QSystemTrayIcon.ActivationReason.DoubleClick,
+            )
+            if reason in reasons:
+                self.wake_from_hidden(source="tray")
+        except Exception:
+            log.debug("Xử lý click tray icon lỗi", exc_info=True)
+
+    def _wake_and_open_chat(self) -> None:
+        self.wake_from_hidden(source="tray")
+        if hasattr(self, "_open_chat_window"):
+            try:
+                self._open_chat_window()
+            except Exception:
+                log.debug("Mở cửa sổ chat từ tray lỗi", exc_info=True)
+
+    def _get_idle_pout(self) -> proactive.IdlePoutController:
+        ctrl = getattr(self, "_idle_pout", None)
+        if ctrl is None:
+            ctrl = proactive.IdlePoutController()
+            self._idle_pout = ctrl
+        return ctrl
+
+    def _is_fullscreen_app_active(self) -> bool:
+        try:
+            return bool(proactive.is_foreground_fullscreen())
+        except Exception:
+            return False
+
+    def _schedule_complete_hide_to_tray(self, delay_ms: int) -> None:
+        seq = getattr(self, "_pout_hide_seq", 0) + 1
+        self._pout_hide_seq = seq
+        QTimer.singleShot(
+            max(100, int(delay_ms)),
+            self,
+            lambda s=seq: self._complete_hide_to_tray(seq=s),
+        )
+
+    def _complete_hide_to_tray(self, *, seq: int | None = None) -> bool:
+        """Hoàn tất ẩn cửa sổ khuôn mặt xuống khay hệ thống sau pha dỗi."""
+        if getattr(self, "_closing", False):
+            return False
+        if seq is not None and seq != getattr(self, "_pout_hide_seq", seq):
+            return False
+        if not getattr(self, "_pending_hide_after_pout", False):
+            return False
+        ctrl = self._get_idle_pout()
+        if ctrl.state != proactive.IdlePoutState.HIDING:
+            self._pending_hide_after_pout = False
+            return False
+        self._pending_hide_after_pout = False
+        ctrl.mark_hidden()
+        try:
+            self._state_manager.request_state(
+                state.InteractionState.HIDDEN, respect_priority=True
+            )
+        except Exception:
+            log.debug("Không đặt được InteractionState.HIDDEN", exc_info=True)
+        try:
+            self._face.set_low_power(True)
+        except Exception:
+            log.debug("Không bật được low_power khi ẩn", exc_info=True)
+        tray = self._ensure_tray_icon()
+        if tray is not None:
+            try:
+                tray.setToolTip("Berry đang dỗi (nhấp hoặc gọi 'Berry' để gọi lại)")
+            except Exception:
+                pass
+        for sub_attr in ("_toolbar", "_control_panel"):
+            sub = getattr(self, sub_attr, None)
+            if sub is not None:
+                try:
+                    sub.hide()
+                except Exception:
+                    pass
+        try:
+            self.hide()
+        except Exception:
+            log.debug("Không ẩn được cửa sổ chính xuống khay", exc_info=True)
+        if ctrl.settings.keep_wake_word and hasattr(self, "_resume_wake_word_later"):
+            try:
+                self._resume_wake_word_later(250)
+            except Exception:
+                log.debug("Không tiếp tục wake-word khi ẩn", exc_info=True)
+        log.info("IdlePout: Berry đã ẩn xuống khay hệ thống (nudges=%d)", ctrl.snapshot.nudges_sent)
+        return True
+
+    def wake_from_hidden(
+        self,
+        source: str = "tray",
+        *,
+        start_listen: bool = False,
+    ) -> bool:
+        """Handler đánh thức đa kênh thống nhất (wake_word / tray / hotkey / instance)."""
+        if getattr(self, "_closing", False):
+            return False
+        self._pending_hide_after_pout = False
+        self._pout_hide_seq = getattr(self, "_pout_hide_seq", 0) + 1
+        ctrl = self._get_idle_pout()
+        was_pout_hidden = ctrl.is_hidden
+        was_hidden = (
+            was_pout_hidden
+            or self._state_manager.state == state.InteractionState.HIDDEN
+            or (hasattr(self, "isVisible") and not self.isVisible())
+        )
+        scold_line = ctrl.wake(source=source) if was_pout_hidden else None
+
+        try:
+            self._face.set_low_power(False)
+        except Exception:
+            pass
+        try:
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+        except Exception:
+            log.debug("Không đưa cửa sổ Berry lên trước được", exc_info=True)
+
+        tray = getattr(self, "_tray_icon", None)
+        if tray is not None:
+            try:
+                tray.setToolTip("Berry")
+            except Exception:
+                pass
+
+        try:
+            if self._state_manager.state == state.InteractionState.HIDDEN:
+                self._state_manager.request_state(
+                    state.InteractionState.WAKING_UP, respect_priority=False
+                )
+                self._state_manager.request_state(
+                    state.InteractionState.IDLE, respect_priority=False
+                )
+        except Exception:
+            log.debug("Không thoát được trạng thái HIDDEN", exc_info=True)
+
+        try:
+            self._companion.note_interaction()
+            self._proactive.note_activity()
+        except Exception:
+            pass
+
+        if scold_line is not None:
+            hold = float(ctrl.settings.scold_hold_sec)
+            in_quiet = self._in_quiet_hours() or bool(getattr(self, "_quiet_mode", False))
+            voice_on = bool(getattr(self, "_voice_enabled", False)) and not in_quiet
+            try:
+                self._set_emotion("gian_doi", hold_seconds=hold, instant=True)
+                self._face.trigger_action("cai_yeu")
+            except Exception:
+                log.debug("Không đặt được biểu cảm dỗi khi thức dậy", exc_info=True)
+
+            if voice_on:
+                if start_listen:
+                    self._pending_listen_after_scold = True
+                self._emit_proactive(scold_line)
+            else:
+                self._pending_listen_after_scold = False
+                chat_win = getattr(self, "_chat_window", None)
+                if chat_win is not None and hasattr(chat_win, "set_status"):
+                    try:
+                        chat_win.set_status(scold_line.reply)
+                    except Exception:
+                        pass
+                if start_listen and hasattr(self, "_start_listen"):
+                    QTimer.singleShot(
+                        350,
+                        self,
+                        lambda: None
+                        if getattr(self, "_closing", False)
+                        else self._start_listen(),
+                    )
+
+            scold_seq = getattr(self, "_pout_scold_seq", 0) + 1
+            self._pout_scold_seq = scold_seq
+
+            def _end_scold(s: int = scold_seq) -> None:
+                if getattr(self, "_closing", False):
+                    return
+                if s != getattr(self, "_pout_scold_seq", s):
+                    return
+                ctrl.finish_scold()
+                if not self._busy and not self._listening and not self._speaking:
+                    try:
+                        self._face.set_expression(DEFAULT)
+                    except Exception:
+                        pass
+
+            QTimer.singleShot(int(hold * 1000), self, _end_scold)
+            log.info("IdlePout: thức dậy qua [%s] -> %s", source, scold_line.reply[:80])
+        elif start_listen and hasattr(self, "_start_listen"):
+            self._start_listen()
+        return was_hidden
 
     def _show_reminder_toast(self, title: str, message: str) -> bool:
         """Hiển thị Windows Toast qua QSystemTrayIcon nếu tray khả dụng."""
@@ -370,6 +584,55 @@ class ProactiveMixin:
         except Exception:
             return
 
+        pout_ctrl = self._get_idle_pout()
+        if pout_ctrl.settings.enabled:
+            in_quiet = quiet or self._in_quiet_hours() or self._proactive.paused
+            fullscreen = self._is_fullscreen_app_active()
+            pout_state, pout_line = pout_ctrl.evaluate(
+                idle,
+                busy=False,
+                quiet=in_quiet,
+                fullscreen=fullscreen,
+                now_mono=now_mono,
+            )
+            if pout_line is not None:
+                if pout_state == proactive.IdlePoutState.NUDGE_2 and pout_ctrl.settings.use_llm_nudge2:
+                    has_ctx = bool(self._last_user_text) or len(self._history) >= 2
+                    if has_ctx and self._start_proactive_dialogue(
+                        proactive.ProactiveState.PLAYFUL, idle
+                    ):
+                        self._pending_pout_nudge2_fallback = pout_line
+                        return
+                if pout_state == proactive.IdlePoutState.HIDING:
+                    self._pending_hide_after_pout = True
+                    voice_on = bool(getattr(self, "_voice_enabled", False)) and not in_quiet
+                    if voice_on:
+                        self._emit_proactive(pout_line)
+                        self._schedule_complete_hide_to_tray(8000)
+                    else:
+                        try:
+                            self._set_emotion("gian_doi", hold_seconds=2.5, instant=True)
+                            self._face.trigger_action("cai_yeu")
+                        except Exception:
+                            pass
+                        self._schedule_complete_hide_to_tray(1800)
+                    return
+                # NUDGE_1 hoặc NUDGE_2 (dùng kho mẫu)
+                if bool(getattr(self, "_voice_enabled", False)) and not in_quiet:
+                    self._emit_proactive(pout_line)
+                else:
+                    try:
+                        self._set_emotion(pout_line.emotion, hold_seconds=3.5, instant=True)
+                        if pout_line.action:
+                            self._queue_face_action(pout_line.action)
+                        if hasattr(self, "_chat_window") and self._chat_window is not None:
+                            self._chat_window.set_status(pout_line.reply)
+                    except Exception:
+                        pass
+                return
+            if pout_ctrl.is_pouting_flow:
+                return
+
         p_state = self._proactive.state_for_ui(idle)
         if p_state != self._proactive_state:
             previous = self._proactive_state
@@ -611,7 +874,12 @@ class ProactiveMixin:
             idle = self._companion.seconds_since_interaction()
         except Exception:
             return
+        pending_nudge2 = getattr(self, "_pending_pout_nudge2_fallback", None)
+        self._pending_pout_nudge2_fallback = None
         if reply is None:
+            if pending_nudge2 is not None:
+                self._emit_proactive(pending_nudge2)
+                return
             self._emit_local_proactive_fallback(idle)
             return
         if idle < config.PROACTIVE_CURIOUS_AFTER:
@@ -622,6 +890,11 @@ class ProactiveMixin:
             return
         if not self._emit_proactive(reply):
             return
+        if pending_nudge2 is not None:
+            try:
+                self._get_idle_pout().record_custom_nudge(reply.reply)
+            except Exception:
+                pass
         p_state = self._proactive.state_for_ui(idle)
         self._proactive.mark_emitted(reply, time.monotonic(), p_state)
 
@@ -805,6 +1078,13 @@ class ProactiveMixin:
         except Exception:
             idle_before = 0.0
         self._cancel_proactive_speech()
+        self._pending_hide_after_pout = False
+        self._pending_listen_after_scold = False
+        self._pout_hide_seq = getattr(self, "_pout_hide_seq", 0) + 1
+        try:
+            self._get_idle_pout().note_activity()
+        except Exception:
+            pass
         try:
             self._companion.note_interaction()
             self._companion.evaluate(
@@ -1002,6 +1282,17 @@ class ProactiveMixin:
             quiet_hours_start=qh_start,
             quiet_hours_end=qh_end,
             frequency_level=proactive_level,
+        )
+        pout_ctrl = self._get_idle_pout()
+        pout_ctrl.configure(
+            enabled=bool(cfg.get("idle_pout_enabled", config.IDLE_POUT_ENABLED)),
+            nudge_1_sec=float(cfg.get("idle_pout_nudge_1_sec", config.IDLE_POUT_NUDGE_1_SEC)),
+            nudge_2_sec=float(cfg.get("idle_pout_nudge_2_sec", config.IDLE_POUT_NUDGE_2_SEC)),
+            hide_sec=float(cfg.get("idle_pout_hide_sec", config.IDLE_POUT_HIDE_SEC)),
+            scold_hold_sec=float(cfg.get("idle_pout_scold_hold_sec", config.IDLE_POUT_SCOLD_HOLD_SEC)),
+            use_llm_nudge2=bool(cfg.get("idle_pout_use_llm_nudge2", config.IDLE_POUT_USE_LLM_NUDGE2)),
+            keep_wake_word=bool(cfg.get("idle_pout_keep_wake_word", config.IDLE_POUT_KEEP_WAKE_WORD)),
+            hotkey=str(cfg.get("idle_pout_hotkey", config.IDLE_POUT_HOTKEY) or ""),
         )
 
         if "memory_enabled" in cfg:

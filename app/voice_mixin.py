@@ -101,6 +101,20 @@ class VoiceMixin:
                 self._release_reminder_items(pending_reminder.get("items") or [])
             except Exception:
                 log.exception("Không hoàn tác được nhắc lịch khi TTS thất bại")
+        if getattr(self, "_pending_hide_after_pout", False) and hasattr(
+            self, "_complete_hide_to_tray"
+        ):
+            self._complete_hide_to_tray()
+            return
+        if getattr(self, "_pending_listen_after_scold", False):
+            self._pending_listen_after_scold = False
+            if not self._busy and not self._listening and self._mic_enabled:
+                QTimer.singleShot(
+                    300,
+                    self,
+                    lambda: None if getattr(self, "_closing", False) else self._start_listen(),
+                )
+                return
         self._schedule_reset(8)
         if (
             self._auto_listen
@@ -245,11 +259,19 @@ class VoiceMixin:
             self._wake_worker.set_hands_free(self._hands_free)
             if not self._wake_worker.isRunning():
                 self._wake_worker.start()
+        allow_states = (
+            (state.InteractionState.IDLE, state.InteractionState.HIDDEN)
+            if (
+                hasattr(self, "_get_idle_pout")
+                and self._get_idle_pout().settings.keep_wake_word
+            )
+            else (state.InteractionState.IDLE,)
+        )
         if (
             not self._busy
             and not self._listening
             and not self._speaking
-            and self._state_manager.state == state.InteractionState.IDLE
+            and self._state_manager.state in allow_states
         ):
             self._wake_worker.resume()
 
@@ -344,7 +366,15 @@ class VoiceMixin:
             or self._speaking
         ):
             return
-        if self._state_manager.state != state.InteractionState.IDLE:
+        allow_states = (
+            (state.InteractionState.IDLE, state.InteractionState.HIDDEN)
+            if (
+                hasattr(self, "_get_idle_pout")
+                and self._get_idle_pout().settings.keep_wake_word
+            )
+            else (state.InteractionState.IDLE,)
+        )
+        if self._state_manager.state not in allow_states:
             return
         if self._wake_worker is None or not self._wake_worker.isRunning():
             self._start_wake_word()
@@ -366,6 +396,15 @@ class VoiceMixin:
                 state.InteractionState.ERROR,
             )
         ):
+            return
+        is_hidden = (
+            self._state_manager.state == state.InteractionState.HIDDEN
+            or (hasattr(self, "_get_idle_pout") and self._get_idle_pout().is_hidden)
+            or (hasattr(self, "isVisible") and not self.isVisible())
+        )
+        if is_hidden and hasattr(self, "wake_from_hidden"):
+            self._listen_from_wake = True
+            self.wake_from_hidden(source="wake_word", start_listen=True)
             return
         self._listen_from_wake = True
         self._note_user_activity()

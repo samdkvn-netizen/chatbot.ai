@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -226,6 +227,12 @@ class BerryWindow(
             persist=config.PERSONALITY_PERSIST
         )
         self._proactive = proactive.ProactiveEngine()
+        self._idle_pout = proactive.IdlePoutController()
+        self._pending_hide_after_pout = False
+        self._pending_listen_after_scold = False
+        self._pending_pout_nudge2_fallback = None
+        self._global_hotkey_filter = None
+        self._global_hotkey_id: int | None = None
         self._proactive_paused = bool(self._config.get("proactive_paused", False))
         if self._proactive_paused:
             self._proactive.pause()
@@ -1079,6 +1086,10 @@ class BerryWindow(
         except Exception:
             log.debug("Đóng cửa sổ chat khi thoát lỗi", exc_info=True)
         try:
+            self._unregister_global_hotkey()
+        except Exception:
+            log.debug("Hủy global hotkey khi thoát lỗi", exc_info=True)
+        try:
             tray = getattr(self, "_tray_icon", None)
             if tray is not None:
                 tray.hide()
@@ -1115,6 +1126,105 @@ class BerryWindow(
             log.debug("Giải phóng tài nguyên TTS/STT khi thoát lỗi", exc_info=True)
 
         super().closeEvent(event)
+
+    def _register_global_hotkey(self, app_obj=None) -> bool:
+        """Đăng ký phím tắt toàn cục Windows (mặc định Ctrl+Alt+B) để gọi Berry khi đang ẩn."""
+        if os.name != "nt" or self._global_hotkey_filter is not None:
+            return False
+        hotkey_str = (self._idle_pout.settings.hotkey or "").strip()
+        if not hotkey_str:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+            from PySide6.QtCore import QAbstractNativeEventFilter
+
+            mods = 0
+            vk = 0
+            for part in hotkey_str.split("+"):
+                token = part.strip().upper()
+                if token in ("CTRL", "CONTROL"):
+                    mods |= 0x0002  # MOD_CONTROL
+                elif token == "ALT":
+                    mods |= 0x0001  # MOD_ALT
+                elif token == "SHIFT":
+                    mods |= 0x0004  # MOD_SHIFT
+                elif token in ("WIN", "META"):
+                    mods |= 0x0008  # MOD_WIN
+                elif len(token) == 1 and token.isalnum():
+                    vk = ord(token)
+            if not vk or not mods:
+                return False
+
+            hotkey_id = 0xB311
+            registered = False
+            try:
+                if not ctypes.windll.user32.RegisterHotKey(None, hotkey_id, mods | 0x4000, vk):
+                    return False
+                registered = True
+
+                class _WinHotkeyFilter(QAbstractNativeEventFilter):
+                    def __init__(self, target_win, hid: int) -> None:
+                        super().__init__()
+                        self._win = target_win
+                        self._hid = hid
+
+                    def nativeEventFilter(self, event_type, message):
+                        try:
+                            if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
+                                msg = wintypes.MSG.from_address(int(message))
+                                if msg.message == 0x0312 and int(msg.wParam) == self._hid:  # WM_HOTKEY
+                                    QTimer.singleShot(
+                                        0,
+                                        self._win,
+                                        lambda: self._win.wake_from_hidden(source="hotkey"),
+                                    )
+                                    return True, 0
+                        except Exception:
+                            pass
+                        return False, 0
+
+                qt_app = app_obj or QApplication.instance()
+                if qt_app is None:
+                    ctypes.windll.user32.UnregisterHotKey(None, hotkey_id)
+                    registered = False
+                    return False
+                flt = _WinHotkeyFilter(self, hotkey_id)
+                qt_app.installNativeEventFilter(flt)
+                self._global_hotkey_filter = flt
+                self._global_hotkey_id = hotkey_id
+                log.info("Đã đăng ký global hotkey đánh thức Berry: %s", hotkey_str)
+                return True
+            except Exception:
+                if registered:
+                    try:
+                        ctypes.windll.user32.UnregisterHotKey(None, hotkey_id)
+                    except Exception:
+                        pass
+                raise
+        except Exception:
+            log.debug("Không đăng ký được global hotkey %s", hotkey_str, exc_info=True)
+            return False
+
+    def _unregister_global_hotkey(self) -> None:
+        flt = getattr(self, "_global_hotkey_filter", None)
+        hid = getattr(self, "_global_hotkey_id", None)
+        self._global_hotkey_filter = None
+        self._global_hotkey_id = None
+        if flt is not None:
+            try:
+                qt_app = QApplication.instance()
+                if qt_app is not None:
+                    qt_app.removeNativeEventFilter(flt)
+            except Exception:
+                pass
+        if hid is not None and os.name == "nt":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.UnregisterHotKey(None, int(hid))
+            except Exception:
+                pass
 
     def hideEvent(self, event) -> None:
         try:
@@ -1221,6 +1331,8 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Berry đang chạy ở một tiến trình khác.")
         return 0
 
+    app = None
+    window = None
     try:
         app = QApplication([sys.argv[0], *qt_args])
         app.setQuitOnLastWindowClosed(True)
@@ -1281,13 +1393,12 @@ def main(argv: list[str] | None = None) -> int:
                 def _bring_to_front() -> None:
                     if getattr(window, "_closing", False):
                         return
-                    window.showNormal()
-                    window.raise_()
-                    window.activateWindow()
+                    window.wake_from_hidden(source="instance")
 
                 QTimer.singleShot(0, window, _bring_to_front)
 
             start_instance_wakeup_listener(_wake_window)
+            window._register_global_hotkey(app)
             delay = 5000 if args.startup else 2000
             QTimer.singleShot(delay, window.show_greeting)
             if not args.no_voice:
@@ -1301,6 +1412,13 @@ def main(argv: list[str] | None = None) -> int:
         log.exception("Fatal error in main")
         return 1
     finally:
+        if window is not None and not getattr(window, "_closing", False):
+            try:
+                window.close()
+                if app is not None:
+                    app.processEvents()
+            except Exception:
+                log.debug("Dọn cửa sổ và luồng nền khi thoát sớm lỗi", exc_info=True)
         if not args.selftest:
             release_single_instance()
 

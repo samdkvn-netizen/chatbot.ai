@@ -34,11 +34,15 @@ WAKE_PHRASES: tuple[str, ...] = (
     "ba ri ơi",
     "be rì ơi",
     "bê rì ơi",
+    "berry",
+    "bê ri",
+    "be ri",
 )
 
 WAKE_GRAMMAR: str = json.dumps([*WAKE_PHRASES, "[unk]"], ensure_ascii=False)
 _WAKE_FOLDED = frozenset(fold_compact(p) for p in WAKE_PHRASES)
 _NAME_TOKENS = frozenset({"berry", "beri", "be", "bo", "ba"})
+_DIRECT_NAME_TOKENS = frozenset({"berry", "beri"})
 _RI_TOKENS = frozenset({"ri"})
 
 
@@ -80,6 +84,8 @@ def match_wake_phrase(text: str) -> bool:
     if "oi" in tokens and any(t in _RI_TOKENS for t in tokens):
         if all(t in _RI_TOKENS or t == "oi" for t in tokens):
             return True
+    if len(tokens) == 1 and tokens[0] in _DIRECT_NAME_TOKENS:
+        return True
     return False
 
 

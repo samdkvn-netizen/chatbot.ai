@@ -338,6 +338,24 @@ try:
 except ValueError:
     PROACTIVE_LLM_PROBABILITY = 0.35
 
+# Cơ chế gọi 2 nhịp -> dỗi tự ẩn xuống khay hệ thống -> đánh thức trách móc
+IDLE_POUT_ENABLED = _env_bool("BERRY_IDLE_POUT_ENABLED", True)
+IDLE_POUT_NUDGE_1_SEC = max(5.0, _env_float("BERRY_IDLE_POUT_NUDGE_1_SEC", 20.0))
+IDLE_POUT_NUDGE_2_SEC = max(
+    IDLE_POUT_NUDGE_1_SEC + 10.0,
+    _env_float("BERRY_IDLE_POUT_NUDGE_2_SEC", 40.0),
+)
+IDLE_POUT_HIDE_SEC = max(
+    IDLE_POUT_NUDGE_2_SEC + 10.0,
+    _env_float("BERRY_IDLE_POUT_HIDE_SEC", 60.0),
+)
+IDLE_POUT_SCOLD_HOLD_SEC = max(
+    2.0, min(8.0, _env_float("BERRY_IDLE_POUT_SCOLD_HOLD_SEC", 4.0))
+)
+IDLE_POUT_USE_LLM_NUDGE2 = _env_bool("BERRY_IDLE_POUT_USE_LLM_NUDGE2", True)
+IDLE_POUT_KEEP_WAKE_WORD = _env_bool("BERRY_IDLE_POUT_KEEP_WAKE_WORD", True)
+IDLE_POUT_HOTKEY = (os.environ.get("BERRY_IDLE_POUT_HOTKEY", "Ctrl+Alt+B") or "").strip()
+
 CAMERA_ENABLED_DEFAULT = _env_bool("BERRY_CAMERA_ENABLED", False)
 try:
     CAMERA_INDEX = max(0, int(os.environ.get("BERRY_CAMERA_INDEX", "0")))

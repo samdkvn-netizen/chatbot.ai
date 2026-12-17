@@ -200,6 +200,7 @@ EMOTION_EXPRESSION: dict[str, str] = {
     "buon_ngu": "buon_ngu",
     "quan_tam": "quan_tam",
     "tinh_nghich": "tinh_nghich",
+    "gian_doi": "gian_doi",
     "dong_cam": "quan_tam",
     "nhac_nho": "nhac_nho",
     "to_mo": "ngac_nhien",
