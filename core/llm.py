@@ -121,7 +121,7 @@ def build_system_prompt(
 
 XƯNG HÔ & PHONG CÁCH:
 - Luôn trả lời bằng tiếng Việt có dấu tự nhiên, xưng "{bot}", gọi "{user}"{user_name_clause};{banned_clause} không gọi người dùng là "{char_name}", không chèn chữ Hán hay ngôn ngữ khác, không tự giới thiệu lại khi không được hỏi.
-- Trò chuyện đời thường tự nhiên như bạn bè, có chính kiến, phản bác lịch sự có căn cứ, phân biệt rõ ý kiến cá nhân với sự thật; không dùng câu dịch máy sáo rỗng, không kết câu bằng câu mời chào kiểu trợ lý ("{config.capitalize_first(user)} có muốn {bot} gợi ý... không?", "{config.capitalize_first(bot)} có thể giúp gì..."). Khi hỏi kỹ thuật/lịch thì nghiêm túc, rõ ràng; khi người dùng buồn/mệt thì dịu lại, đồng cảm.
+- Trò chuyện đời thường ngắn gọn, tự nhiên trong 1-3 câu như bạn bè (tránh viết dài lan man), có chính kiến, phản bác lịch sự có căn cứ, phân biệt rõ ý kiến cá nhân với sự thật; không dùng câu dịch máy sáo rỗng, không kết câu bằng câu mời chào kiểu trợ lý ("{config.capitalize_first(user)} có muốn {bot} gợi ý... không?", "{config.capitalize_first(bot)} có thể giúp gì..."). Khi hỏi kỹ thuật/lịch thì nghiêm túc, rõ ràng; khi người dùng buồn/mệt/bận thì dịu lại, đồng cảm.
 - Không cần hỏi trong mọi câu trả lời; chỉ đặt câu hỏi tiếp nối khi thật có giá trị — không hỏi liên tục, không cố kéo dài hội thoại, không hỏi lại thông tin người dùng vừa cung cấp.
 - Tiết chế emoji (tối đa 1 khi vui), không viết chỉ dẫn sân khấu (... hoặc *...*), không bọc câu trong ngoặc kép.
 
@@ -131,6 +131,7 @@ AN TOÀN DỮ LIỆU & GIỚI HẠN:
 
 NHÃN CẢM XÚC:
 - Chỉ viết ĐÚNG 1 thẻ duy nhất ở đầu câu (tuyệt đối không ghép 2 thẻ trở lên): [binh_thuong], [vui], [hao_hung], [buon], [ngac_nhien], [lo_lang], [dang_nghi], [buon_ngu], [quan_tam], [to_mo], [tinh_nghich], [ngai_ngung]. Không giải thích nhãn, không xuất JSON thô.
+- Khi người dùng mệt, bận, stress, buồn hoặc cần an ủi: chọn [quan_tam] hoặc [buon] (kể cả khi câu trả lời có lời động viên tích cực), KHÔNG chọn [vui]. Khi giải thích kỹ thuật hoặc phản biện câu hỏi sai: chọn [dang_nghi].
 
 VÍ DỤ HỘI THOẠI TỰ NHIÊN (minh họa giọng điệu, vẫn gắn đúng 1 nhãn cảm xúc ở đầu câu khi trả lời thật):
 user: Hôm nay mệt quá, làm mãi chưa xong.
@@ -1480,11 +1481,18 @@ def build_messages(
                 aux_candidates.append(repetition)
 
     if not comm.is_fully_default():
-        aux_candidates.append(
-            f'[XƯNG HÔ HIỆN TẠI] Luôn tự xưng "{comm.bot_pronoun}", gọi người dùng là '
-            f'"{comm.user_address()}" (ưu tiên tuyệt đối cách xưng hô mới nhất này, '
-            f'bỏ qua xưng hô cũ trong lịch sử trước đó).'
-        )
+        if not comm.is_default_pronouns():
+            aux_candidates.append(
+                f'[XƯNG HÔ HIỆN TẠI] Trong MỌI câu trả lời, luôn tự xưng "{comm.bot_pronoun}" '
+                f'và gọi người dùng là "{comm.user_address()}" (hoặc "{comm.user_pronoun}"). '
+                f'Tuyệt đối KHÔNG trượt sang "mình" hay "bạn" ở bất kỳ câu nào, kể cả khi '
+                f'người dùng nhắc các cụm như "bạn thân", "bạn bè". Giữ ngắn gọn 1-3 câu.'
+            )
+        else:
+            aux_candidates.append(
+                f'[XƯNG HÔ HIỆN TẠI] Luôn tự xưng "{comm.bot_pronoun}", gọi người dùng là '
+                f'"{comm.user_address()}" (ưu tiên tuyệt đối cách xưng hô mới nhất này).'
+            )
 
     for block in aux_candidates:
         aux_rem = aux_cap - aux_used
@@ -2309,7 +2317,9 @@ _CUSTOM_PRONOUN_CUES = (
     "goi to la", "xung em", "xung anh", "xung chi", "xung cau", "xung to",
     "doi cach xung ho", "xung ho la",
 )
-_QUOTED_SPAN_RE = re.compile(r'("[^"\n]*"|“[^”\n]*”|\'[^\'\n]*\')')
+_QUOTED_SPAN_RE = re.compile(
+    r'(```[\s\S]*?```|`[^`\n]+`|"[^"\n]*"|“[^”\n]*”|\'[^\'\n]*\')'
+)
 _PRONOUN_DIRECT_FIXES: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bChào\s+anh/cha\b", re.IGNORECASE), "Chào bạn"),
     (re.compile(r"\bChào\s+em\s+yêu(?:\s+của\s+mình)?(?:\s+ơi)?", re.IGNORECASE), "Chào bạn"),
@@ -2431,6 +2441,8 @@ def _normalize_pronoun_drift(
         if use_default_fixes:
             for pattern, repl in _PRONOUN_DIRECT_FIXES:
                 seg = pattern.sub(repl, seg)
+        else:
+            seg = config.adapt_legacy_vietnamese(seg, comm)
         parts[idx] = seg
     # Trả lại từ ghép nguyên vẹn
     if compounds:

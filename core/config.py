@@ -681,22 +681,38 @@ def format_comm_text(
 
 
 _LEGACY_COMPOUND_WHITELIST = (
+    # Nhóm "bạn" (xếp cụm dài trước cụm ngắn)
+    "bạn đồng hành",
+    "bạn cùng phòng",
+    "bạn cùng lớp",
+    "bạn thân",
     "bạn bè",
-    "Bạn bè",
+    "bạn cũ",
+    "bạn học",
+    "bạn trai",
+    "bạn gái",
+    "bạn đời",
+    "tình bạn",
+    "kết bạn",
+    "hội bạn",
+    "nhóm bạn",
+    "đám bạn",
+    # Nhóm "mình"
     "giật mình",
-    "Giật mình",
     "một mình",
-    "Một mình",
     "tự mình",
-    "Tự mình",
     "chính mình",
-    "Chính mình",
     "mình mẩy",
     "hết mình",
     "quên mình",
+    "rùng mình",
+    "vươn mình",
+    "thu mình",
+    "chuyển mình",
 )
 _LEGACY_COMPOUND_RE = re.compile(
-    r"(?<!\w)(" + "|".join(re.escape(w) for w in _LEGACY_COMPOUND_WHITELIST) + r")(?!\w)"
+    r"(?<!\w)(" + "|".join(re.escape(w) for w in _LEGACY_COMPOUND_WHITELIST) + r")(?!\w)",
+    re.IGNORECASE,
 )
 _LEGACY_MINH_RE = re.compile(r"(?<!\w)([Mm])ình(?!\w)")
 _LEGACY_BAN_RE = re.compile(r"(?<!\w)([Bb])ạn(?!\w)")

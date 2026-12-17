@@ -134,6 +134,69 @@ class TestCommunicationSettingsCore(unittest.TestCase):
                     llm._normalize_pronoun_drift(sample_reply, "chào"),
                     sample_reply,
                 )
+                # Kiểm tra nhắc phân biệt nhãn cảm xúc & chống trượt ở build_messages
+                self.assertIn("chọn [quan_tam] hoặc [buon]", prompt)
+                msgs = llm.build_messages("Hôm nay mệt quá", [], include_schedule=False)
+                self.assertIn("[XƯNG HÔ HIỆN TẠI]", msgs[0]["content"])
+                self.assertIn("KHÔNG trượt sang \"mình\" hay \"bạn\"", msgs[0]["content"])
+
+    def test_legacy_compound_whitelist_case_insensitive_and_new_phrases(self) -> None:
+        comm = config.CommunicationSettings(
+            char_name="Mimi",
+            user_name="An",
+            preset="polite_male",
+            bot_pronoun="em",
+            user_pronoun="anh",
+        )
+        # Cụm viết hoa đầu câu không bị đổi sai
+        self.assertEqual(
+            config.adapt_legacy_vietnamese("Bạn bè rủ bạn đi chơi à?", comm),
+            "Bạn bè rủ anh đi chơi à?",
+        )
+        self.assertEqual(
+            config.adapt_legacy_vietnamese("Một mình mình ngồi đây cũng buồn.", comm),
+            "Một mình em ngồi đây cũng buồn.",
+        )
+        self.assertEqual(
+            config.adapt_legacy_vietnamese("Hết mình vì bạn luôn nhé!", comm),
+            "Hết mình vì anh luôn nhé!",
+        )
+        # Các cụm mới giữ nguyên trong khi đại từ đứng riêng vẫn đổi đúng
+        sample = (
+            "Bạn đi ăn với bạn thân và bạn học mới kết bạn à? "
+            "Mình nghe mà rùng mình luôn, nhưng mình ủng hộ bạn!"
+        )
+        expected = (
+            "Anh đi ăn với bạn thân và bạn học mới kết bạn à? "
+            "Em nghe mà rùng mình luôn, nhưng em ủng hộ anh!"
+        )
+        self.assertEqual(config.adapt_legacy_vietnamese(sample, comm), expected)
+
+    def test_normalize_pronoun_drift_custom_comm_protects_compounds_quotes_and_backticks(self) -> None:
+        comm = config.CommunicationSettings(
+            char_name="Mimi",
+            user_name="An",
+            preset="polite_male",
+            bot_pronoun="em",
+            user_pronoun="anh",
+        )
+        config.set_communication_settings(comm)
+        raw_reply = (
+            'Bạn có thể đi ăn với bạn thân rồi xem tiếp nha. '
+            'Mình giữ nguyên chuỗi "Bạn và mình" cũng như biến `mình = bạn + 1` '
+            'và đoạn code:\n```python\nprint("mình chào bạn")\n```\n'
+            'Nhưng câu này mình khuyên bạn nên dùng C++ cho CPU-bound.'
+        )
+        out = llm._normalize_pronoun_drift(raw_reply, "hỏi kỹ thuật")
+        # Đại từ tự do ngoài quote/code/từ ghép đã được chuẩn hóa sang Anh/Em
+        self.assertTrue(out.startswith("Anh có thể đi ăn với bạn thân"))
+        self.assertIn("Em giữ nguyên chuỗi", out)
+        self.assertIn("Nhưng câu này em khuyên anh nên dùng C++ cho CPU-bound.", out)
+        # Bảo toàn tuyệt đối từ ghép, trích dẫn "..." và code `...` / ```...```
+        self.assertIn("bạn thân", out)
+        self.assertIn('"Bạn và mình"', out)
+        self.assertIn("`mình = bạn + 1`", out)
+        self.assertIn('print("mình chào bạn")', out)
 
     def test_proactive_dialogue_and_idle_pout_use_custom_comm_settings(self) -> None:
         comm = config.CommunicationSettings.from_dict(
