@@ -21,6 +21,7 @@ import argparse
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -412,6 +413,27 @@ class BerryWindow(
 
         if self._camera_on:
             self._start_camera()
+
+        self._ensure_ollama_async()
+
+    def _ensure_ollama_async(self) -> None:
+        """Mồi ngầm Ollama cục bộ trên luồng daemon để không chặn khởi động UI."""
+        def _run() -> None:
+            if getattr(self, "_closing", False):
+                return
+            try:
+                llm_module.ensure_ollama_running(wait=False)
+            except Exception:
+                log.debug("Mồi ngầm Ollama gặp lỗi không nghiêm trọng", exc_info=True)
+
+        try:
+            threading.Thread(
+                target=_run,
+                name="berry-ollama-autostart",
+                daemon=True,
+            ).start()
+        except Exception:
+            log.debug("Không tạo được luồng mồi ngầm Ollama", exc_info=True)
 
     def _start_excel_load_async(self) -> None:
         if getattr(self, "_closing", False):

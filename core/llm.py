@@ -8,6 +8,9 @@ import logging
 import math
 import os
 import re
+import shutil
+import socket
+import subprocess
 import threading
 import time
 import unicodedata
@@ -51,6 +54,139 @@ def _is_local_ollama_host(host: str | None = None) -> bool:
         return True
     parsed = urlparse(raw if "://" in raw else f"http://{raw}")
     return (parsed.hostname or "").lower() in _LOCAL_OLLAMA_HOSTS
+
+
+_OLLAMA_AUTOSTART_LOCK = threading.Lock()
+_OLLAMA_AUTOSTART_COOLDOWN = 20.0
+_OLLAMA_LAST_START_TS = 0.0
+
+
+def _autostart_ollama_enabled() -> bool:
+    raw = os.environ.get("BERRY_AUTOSTART_OLLAMA", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _parse_ollama_host_port(host: str | None = None) -> tuple[str, int]:
+    raw = (host if host is not None else os.environ.get("OLLAMA_HOST", "")).strip()
+    if not raw:
+        return "127.0.0.1", 11434
+    parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+    hostname = (parsed.hostname or "").strip()
+    if not hostname or hostname == "0.0.0.0":
+        hostname = "127.0.0.1"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port is None:
+        port = 443 if parsed.scheme == "https" else 11434
+    return hostname, port
+
+
+def _is_ollama_port_open(
+    host: str | None = None,
+    port: int | None = None,
+    timeout: float = 0.4,
+) -> bool:
+    """Kiểm tra nhanh cổng Ollama cục bộ có đang mở hay không."""
+    resolved_host, resolved_port = _parse_ollama_host_port(host)
+    if port is not None:
+        resolved_port = int(port)
+    try:
+        with socket.create_connection((resolved_host, resolved_port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _find_ollama_executable() -> str | None:
+    """Tìm đường dẫn binary ``ollama`` trên hệ thống."""
+    exe = shutil.which("ollama")
+    if exe:
+        return exe
+    if os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app_data:
+            candidate = os.path.join(local_app_data, "Programs", "Ollama", "ollama.exe")
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def ensure_ollama_running(
+    wait: bool = True,
+    timeout: float = 8.0,
+    cancel_event: threading.Event | None = None,
+) -> bool:
+    """Đảm bảo dịch vụ Ollama cục bộ đang chạy; tự khởi chạy ngầm nếu đang tắt."""
+    global _OLLAMA_LAST_START_TS
+
+    if not _autostart_ollama_enabled() or not _is_local_ollama_host():
+        return False
+
+    if _is_ollama_port_open():
+        return True
+
+    with _OLLAMA_AUTOSTART_LOCK:
+        if _is_ollama_port_open():
+            return True
+
+        now = time.monotonic()
+        in_cooldown = (
+            _OLLAMA_LAST_START_TS > 0.0
+            and (now - _OLLAMA_LAST_START_TS) < _OLLAMA_AUTOSTART_COOLDOWN
+        )
+        if not in_cooldown:
+            exe = _find_ollama_executable()
+            if not exe:
+                log.warning("Không tìm thấy binary 'ollama' để tự khởi chạy ngầm.")
+                return False
+
+            popen_kwargs: dict = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+                "close_fds": True,
+            }
+            if os.name == "nt":
+                create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                create_new_group = getattr(
+                    subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
+                )
+                popen_kwargs["creationflags"] = create_no_window | create_new_group
+
+            try:
+                subprocess.Popen([exe, "serve"], **popen_kwargs)
+                _OLLAMA_LAST_START_TS = time.monotonic()
+                log.info("Đã khởi chạy ngầm Ollama: %s serve", exe)
+            except Exception as exc:
+                log.warning("Không khởi chạy ngầm được Ollama (%s): %s", exe, exc)
+                return False
+
+    if not wait:
+        return True
+
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            return False
+        if _is_ollama_port_open():
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        step = min(0.25, remaining)
+        if cancel_event is not None:
+            if cancel_event.wait(step):
+                return False
+        else:
+            time.sleep(step)
+
+
+def _connection_error_message() -> str:
+    if _is_local_ollama_host() and _find_ollama_executable() is None:
+        return "Mình chưa thấy Ollama được cài trên máy, bạn cài Ollama rồi thử lại nhé."
+    return "Mình chưa kết nối được Ollama, bạn kiểm tra Ollama đang chạy nhé."
 
 
 def _create_ollama_client(ollama_mod, timeout: float):
@@ -531,6 +667,7 @@ def choose_emotion(
 
 ERROR_REPLY_PREFIXES = (
     "Mình chưa kết nối được Ollama",
+    "Mình chưa thấy Ollama",
     "Mình đợi Ollama hơi lâu",
     "Mình đang trục trặc",
     "Mình bị lẫn chữ",
@@ -2251,13 +2388,28 @@ def ask_model(
         )
     except Exception as exc:
         kind = _error_kind(exc)
-        msg = {
-            "timeout": "Mình đợi Ollama hơi lâu mà chưa xong, GPU có thể đang bận. Thử lại nhé.",
-            "connection": "Mình chưa kết nối được Ollama, bạn kiểm tra Ollama đang chạy nhé.",
-            "model": "Mình đang trục trặc khi hỏi Ollama.",
-        }.get(kind, "Mình đang trục trặc kết nối Ollama.")
-        log.warning("Ollama lỗi kind=%s: %s", kind, exc)
-        return "lo_lang", msg
+        recovered = False
+        if kind == "connection" and OLLAMA_OK and _is_local_ollama_host():
+            if ensure_ollama_running(wait=True, timeout=8.0):
+                try:
+                    raw = _call_ollama(
+                        messages,
+                        _temperature_for_intent(intent),
+                        num_predict=num_predict,
+                        intent=intent,
+                    )
+                    recovered = True
+                except Exception as retry_exc:
+                    exc = retry_exc
+                    kind = _error_kind(retry_exc)
+        if not recovered:
+            msg = {
+                "timeout": "Mình đợi Ollama hơi lâu mà chưa xong, GPU có thể đang bận. Thử lại nhé.",
+                "connection": _connection_error_message(),
+                "model": "Mình đang trục trặc khi hỏi Ollama.",
+            }.get(kind, "Mình đang trục trặc kết nối Ollama.")
+            log.warning("Ollama lỗi kind=%s: %s", kind, exc)
+            return "lo_lang", msg
 
     emotion, clean = parse_response(raw)
     if CJK_RE.search(clean) or not clean:
@@ -2934,7 +3086,7 @@ def _stream_failure(kind: str, cancelled: bool) -> str:
             "Mình đợi Ollama hơi lâu mà chưa xong, GPU có thể đang bận. "
             "Thử lại nhé."
         ),
-        "connection": "Mình chưa kết nối được Ollama, bạn kiểm tra Ollama đang chạy nhé.",
+        "connection": _connection_error_message(),
         "model": "Mình đang trục trặc khi hỏi Ollama.",
     }.get(kind, "Mình đang trục trặc kết nối Ollama.")
 
@@ -3048,15 +3200,43 @@ def ask_model_stream(
         )
     except Exception as exc:
         kind = _error_kind(exc)
-        log.warning("Ollama stream lỗi kind=%s: %s", kind, exc)
-        text = _stream_failure(kind, cancelled=bool(cancel and cancel.is_set()))
-        if emitted["any"]:
-            text = STREAM_INTERRUPTED
-        else:
-            _emit(text)
-        if on_emotion is not None and not bool(cancel and cancel.is_set()):
-            on_emotion("lo_lang")
-        return "lo_lang", text
+        recovered = False
+        cancelled_now = bool(cancel and cancel.is_set())
+        if (
+            kind == "connection"
+            and OLLAMA_OK
+            and _is_local_ollama_host()
+            and not emitted["any"]
+            and not cancelled_now
+        ):
+            if ensure_ollama_running(wait=True, timeout=8.0, cancel_event=cancel):
+                pending_filter = EmotionStreamFilter()
+                pending_parts.clear()
+                try:
+                    result = _stream_ollama(
+                        messages,
+                        _temperature_for_intent(intent),
+                        num_predict,
+                        _on_raw,
+                        cancel=cancel,
+                        filter_labels=False,
+                        intent=intent,
+                    )
+                    recovered = True
+                except Exception as retry_exc:
+                    exc = retry_exc
+                    kind = _error_kind(retry_exc)
+        if not recovered:
+            log.warning("Ollama stream lỗi kind=%s: %s", kind, exc)
+            cancelled_now = bool(cancel and cancel.is_set())
+            text = _stream_failure(kind, cancelled=cancelled_now)
+            if emitted["any"]:
+                text = STREAM_INTERRUPTED
+            else:
+                _emit(text)
+            if on_emotion is not None and not cancelled_now:
+                on_emotion("lo_lang")
+            return "lo_lang", text
 
     if result["cancelled"]:
         return "binh_thuong", ""
