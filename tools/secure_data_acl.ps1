@@ -16,19 +16,19 @@
 
 .EXAMPLE
     # Xem trước thay đổi (dry-run, không sửa quyền):
-    .\tools\secure_data_acl.ps1 -DataDir "D:\AI Chat\berry_face\berry\data" -WhatIf
+    .\tools\secure_data_acl.ps1 -DataDir "C:\BerryAI\data" -WhatIf
 
 .EXAMPLE
     # Áp dụng siết quyền (tự sao lưu & xác minh backup trước):
-    .\tools\secure_data_acl.ps1 -DataDir "D:\AI Chat\berry_face\berry\data"
+    .\tools\secure_data_acl.ps1 -DataDir "C:\BerryAI\data"
 
 .EXAMPLE
     # Khôi phục từ bản sao lưu ACL:
-    .\tools\secure_data_acl.ps1 -DataDir "D:\AI Chat\berry_face\berry\data" -RestoreBackup "reports\full_audit_evidence\data_acl_backup.txt"
+    .\tools\secure_data_acl.ps1 -DataDir "C:\BerryAI\data" -RestoreBackup "backups\data_acl_backup.txt"
 
 .EXAMPLE
     # Khôi phục quyền kế thừa ban đầu:
-    .\tools\secure_data_acl.ps1 -DataDir "D:\AI Chat\berry_face\berry\data" -RestoreInherited
+    .\tools\secure_data_acl.ps1 -DataDir "C:\BerryAI\data" -RestoreInherited
 #>
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(

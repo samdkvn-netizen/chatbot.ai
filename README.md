@@ -137,7 +137,7 @@ core/
   config.py              đường dẫn, model, giọng nói
   llm.py                 Ollama + prompt + lịch sử
   tts.py                 Piper / pyttsx3 / SAPI / edge-tts (tùy chọn)
-  stt.py                 micro + Vosk / SpeechRecognition
+  stt.py                 micro + Vosk / faster-whisper offline
   scheduler.py           SQLite + Excel + nhắc lịch
 tools/import_excel.py    nạp lịch từ Excel
 data/                    cấu hình, lịch sử, log, database
@@ -160,4 +160,8 @@ python berry_app.py --selftest --no-voice
   - `BERRY_LLM_TIMEOUT` (giây chờ Ollama, mặc định `180`), `BERRY_LLM_NUM_CTX` (mặc định `4096`), `BERRY_LLM_KEEP_ALIVE` (mặc định `-1`)
   - `BERRY_TTS_MODEL` / `BERRY_TTS_CONFIG` (model Piper), `BERRY_TTS_ALLOW_ONLINE` (`1` để bật `edge-tts`), `BERRY_TTS_VOICE`
   - `BERRY_STT_LANGUAGE` (mặc định `vi-VN`), `BERRY_DATA_DIR` (đổi thư mục dữ liệu)
-- Nếu micro không nhận tiếng Việt, kiểm tra `PyAudio`, `vendor/vosk/` (offline) hoặc `SpeechRecognition` + Internet (Google Speech).
+- Nếu micro không nhận tiếng Việt, kiểm tra `PyAudio`, gói `vosk` và model tại `models/stt/vosk-model-small-vn-0.4/`.
+
+## Giấy phép
+
+Dự án được phát hành theo giấy phép **GNU General Public License v3.0 (GPL-3.0-or-later)**. Xem toàn văn tại tệp [LICENSE](LICENSE).

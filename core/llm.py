@@ -665,9 +665,17 @@ def choose_emotion(
 
 
 
+def _model_not_found_message() -> str:
+    return (
+        f"Mình chưa thấy model `{config.MODEL}` trong Ollama. "
+        f"Bạn mở terminal chạy `ollama pull {config.MODEL}` rồi thử lại nhé."
+    )
+
+
 ERROR_REPLY_PREFIXES = (
     "Mình chưa kết nối được Ollama",
     "Mình chưa thấy Ollama",
+    "Mình chưa thấy model",
     "Mình đợi Ollama hơi lâu",
     "Mình đang trục trặc",
     "Mình bị lẫn chữ",
@@ -2209,10 +2217,15 @@ def _error_kind(exc: Exception) -> str:
     """Phân loại lỗi để log và để người dùng nhận biết chính xác."""
     name = type(exc).__name__.lower()
     text = str(exc).lower()
+    status = getattr(exc, "status_code", None)
     if "timeout" in name or "timeout" in text or "timed out" in text:
         return "timeout"
     if "connect" in name or "connect" in text:
         return "connection"
+    if status == 404 or (
+        "model" in text and ("not found" in text or "pull" in text)
+    ):
+        return "model_not_found"
     return "model" if "ollama" not in name else "connection"
 
 
@@ -2406,6 +2419,7 @@ def ask_model(
             msg = {
                 "timeout": "Mình đợi Ollama hơi lâu mà chưa xong, GPU có thể đang bận. Thử lại nhé.",
                 "connection": _connection_error_message(),
+                "model_not_found": _model_not_found_message(),
                 "model": "Mình đang trục trặc khi hỏi Ollama.",
             }.get(kind, "Mình đang trục trặc kết nối Ollama.")
             log.warning("Ollama lỗi kind=%s: %s", kind, exc)
@@ -3087,6 +3101,7 @@ def _stream_failure(kind: str, cancelled: bool) -> str:
             "Thử lại nhé."
         ),
         "connection": _connection_error_message(),
+        "model_not_found": _model_not_found_message(),
         "model": "Mình đang trục trặc khi hỏi Ollama.",
     }.get(kind, "Mình đang trục trặc kết nối Ollama.")
 

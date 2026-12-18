@@ -1,36 +1,33 @@
-PySide6-Essentials>=6.6
-ollama>=0.4
-edge-tts>=7.4
-piper-tts>=1.8
-SpeechRecognition>=3.10
-PyAudio>=0.2.14
-openpyxl>=3.1
-pyttsx3>=2.90
-pywin32>=306
+# --- Bắt buộc: Giao diện, LLM, Giọng nói offline & Lịch ---
+PySide6-Essentials>=6.6,<7.0
+ollama>=0.4,<1.0
+piper-tts>=1.8,<2.0
+onnxruntime>=1.18,<2.0
+PyAudio>=0.2.14,<0.3
+openpyxl>=3.1,<4.0
+pywin32>=306,<400
+numpy>=1.24,<3.0
 
-# --- Bắt buộc cho xử lý tài liệu & voiceprint ---
-# (speaker_recognition.py đã chuyển DCT-II sang numpy thuần, không còn cần scipy.)
-cryptography>=41
-# import fitz trong documents.py
-PyMuPDF>=1.23
-# import docx trong documents.py
-python-docx>=1.1
-# STT offline & Wake Word (vendor/ không track trong Git; cài trực tiếp qua pip)
-vosk>=0.3.45
-requests>=2.31
-tqdm>=4.66
+# --- Bắt buộc: Xử lý tài liệu & Mã hóa hồ sơ giọng ---
+cryptography>=41,<52
+pypdf>=4.0,<6.0
+python-docx>=1.1,<2.0
 
-# Tùy chọn: STT cục bộ chính (cần có cache model cục bộ) & kiểm tra thiết bị âm thanh
-# faster-whisper>=1.0
-# sounddevice>=0.4
+# --- Bắt buộc cho STT offline & Wake Word ---
+vosk>=0.3.45,<0.4
 
-# Tùy chọn: OCR PDF scan. Cần cài Tesseract riêng trên máy.
-# pytesseract>=0.3
-# Pillow>=10
+# --- Camera cục bộ (bật tùy chọn trong Cài đặt) ---
+opencv-python>=4.8,<6.0
 
-# Cam Perception (section 19): camera webcam local. Cần opencv + numpy.
-# Face detection dùng cascade có sẵn trong scikit-image (không bắt buộc nhưng
-# khuyến nghị để bật tính năng phát hiện khuôn mặt).
-opencv-python>=4.8
-numpy>=1.24
-scikit-image>=0.22
+# --- Optional: Engine dự phòng & tính năng mở rộng ---
+# TTS dự phòng (pyttsx3 cục bộ; edge-tts online tắt mặc định):
+# pyttsx3>=2.90,<3.0
+# edge-tts>=7.4,<8.0
+# STT cục bộ chất lượng cao (cần cache model cục bộ) & kiểm tra thiết bị âm thanh:
+# faster-whisper>=1.0,<2.0
+# sounddevice>=0.4,<1.0
+# OCR PDF scan (cần cài Tesseract OCR riêng trên máy):
+# pytesseract>=0.3,<1.0
+# Pillow>=10,<13
+# Phát hiện khuôn mặt nâng cao cho camera:
+# scikit-image>=0.22,<1.0

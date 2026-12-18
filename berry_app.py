@@ -344,6 +344,8 @@ class BerryWindow(
         self._face.installEventFilter(self)
         self._chat_window.installEventFilter(self)
         self._apply_companion_settings()
+        if self._quiet_mode:
+            self._on_behavior_mode_changed(self._companion.mode_value)
 
         self._toolbar = HoverToolbar(parent=self)
         self._toolbar_hide_timer = QTimer(self)

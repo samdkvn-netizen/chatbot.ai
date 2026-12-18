@@ -15,11 +15,11 @@ from face.chat_window import ChatWindow, _CodeBlockWidget
 
 class TestChatMarkdown(unittest.TestCase):
     def test_vietnamese_and_windows_path_preserved(self):
-        text = r"Mở file `D:\AI Chat\berry_face\berry\core\db.py` để kiểm tra tiếng Việt có dấu."
+        text = r"Mở file `C:\BerryAI\core\db.py` để kiểm tra tiếng Việt có dấu."
         blocks = parse_message_blocks(text)
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0].kind, "markdown")
-        self.assertIn(r"D:\AI Chat\berry_face\berry\core\db.py", blocks[0].content)
+        self.assertIn(r"C:\BerryAI\core\db.py", blocks[0].content)
         self.assertIn("tiếng Việt có dấu", blocks[0].content)
 
     def test_fenced_code_blocks_and_table(self):
@@ -36,7 +36,7 @@ class TestChatMarkdown(unittest.TestCase):
             "    return f'Xin chào {name}'\n"
             "```\n\n"
             "```powershell\n"
-            "Get-ChildItem -Path 'D:\\AI Chat\\berry_face'\n"
+            "Get-ChildItem -Path 'C:\\BerryAI'\n"
             "```"
         )
         blocks = parse_message_blocks(text)
@@ -48,7 +48,7 @@ class TestChatMarkdown(unittest.TestCase):
         self.assertEqual(blocks[1].language, "python")
         self.assertIn("def greet", blocks[1].content)
         self.assertEqual(blocks[2].language, "powershell")
-        self.assertIn(r"D:\AI Chat\berry_face", blocks[2].content)
+        self.assertIn(r"C:\BerryAI", blocks[2].content)
 
     def test_unclosed_code_fence_preserved(self):
         text = "```sql\nSELECT * FROM memories;"

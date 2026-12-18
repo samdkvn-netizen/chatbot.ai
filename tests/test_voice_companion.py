@@ -122,7 +122,7 @@ class TestVoiceCompanion(unittest.TestCase):
         self.assertFalse(wake_word.match_wake_phrase("ơi"))
         self.assertFalse(wake_word.match_wake_phrase("xin chào"))
 
-        sample = ROOT / "models" / "wake" / "berry_oi_vivos_x_low.wav"
+        sample = ROOT / "models" / "wake" / "berry_oi_vais1000.wav"
         if sample.is_file():
             with wave.open(str(sample), "rb") as wf:
                 pcm = wf.readframes(wf.getnframes())

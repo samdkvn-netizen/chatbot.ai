@@ -1385,20 +1385,23 @@ class ProactiveMixin:
         người dùng tương tác trở lại (ACTIVE), không chờ nhịp 60s. Chỉ đổi
         ``setInterval`` của timer sẵn có - không tạo timer mới.
         """
+        face = getattr(self, "_face", None)
+        if face is None:
+            return
         try:
             resting = mode_value == behavior.BehaviorMode.RESTING.value
-            self._face.set_low_power(resting)
+            face.set_low_power(resting)
             if (
                 resting
                 and not self._busy
                 and not self._speaking
                 and not self._listening
                 and not getattr(self, "_quiet_mode", False)
-                and self._face.expression() != "buon_ngu"
+                and face.expression() != "buon_ngu"
             ):
-                self._face.set_expression("buon_ngu")
-            elif not resting and self._face.expression() == "buon_ngu":
-                self._face.set_expression(DEFAULT)
+                face.set_expression("buon_ngu")
+            elif not resting and face.expression() == "buon_ngu":
+                face.set_expression(DEFAULT)
         except Exception:
             log.exception("Áp behavior mode thất bại")
 

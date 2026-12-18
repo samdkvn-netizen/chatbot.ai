@@ -36,6 +36,11 @@ vendor/
 .ui_smoke_tmp/
 backups/
 wheels/
+dist/
+build/
+*.spec
+*.xlsx
+.agent/
 .deep-copilot/
 .vscode/
 opencode.json

@@ -507,18 +507,33 @@ def check_ocr_available() -> tuple[bool, str, str]:
 
 
 def _ocr_pdf_page(page, lang: str) -> str:
+    import io
+
     import pytesseract
     from PIL import Image
 
-    pix = page.get_pixmap(dpi=200, alpha=False)
-    try:
-        img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+    images = getattr(page, "images", None) or ()
+    texts: list[str] = []
+    for image_file in images:
+        img = getattr(image_file, "image", None)
+        opened_locally = False
         try:
-            return (pytesseract.image_to_string(img, lang=lang) or "").strip()
+            if img is None:
+                data = getattr(image_file, "data", None)
+                if not data:
+                    continue
+                img = Image.open(io.BytesIO(data))
+                opened_locally = True
+            part = (pytesseract.image_to_string(img, lang=lang) or "").strip()
+            if part:
+                texts.append(part)
         finally:
-            img.close()
-    finally:
-        pix = None
+            if opened_locally and img is not None:
+                try:
+                    img.close()
+                except Exception:
+                    pass
+    return "\n".join(texts).strip()
 
 
 def _split_text(text: str, source_prefix: str, start_idx: int) -> list[DocumentChunk]:
@@ -738,26 +753,45 @@ def ingest_document_to_db(
 
     if ext == ".pdf":
         try:
-            import fitz
+            from pypdf import PdfReader
         except ImportError:
             rec.status = STATUS_FAILED
-            return False, "Chưa có thư viện đọc PDF (PyMuPDF)."
-        try:
-            doc = fitz.open(str(path))
-        except Exception as exc:
-            log.warning("Không mở được PDF %s: %s", path.name, exc)
-            rec.status = STATUS_UNREADABLE
-            return False, UNREADABLE_REPLY
+            return False, "Chưa có thư viện đọc PDF (pypdf)."
 
         ocr_checked = False
         ocr_ok = False
         ocr_lang = ""
         ocr_reason = ""
         scanned_pages = 0
-        page_count = len(doc)
-        rec.page_count = page_count
 
         try:
+            pdf_fh = path.open("rb")
+        except Exception as exc:
+            log.warning("Không mở được PDF %s: %s", path.name, exc)
+            rec.status = STATUS_UNREADABLE
+            return False, UNREADABLE_REPLY
+
+        try:
+            try:
+                reader = PdfReader(pdf_fh)
+                if getattr(reader, "is_encrypted", False):
+                    try:
+                        decrypted = reader.decrypt("")
+                    except Exception:
+                        decrypted = 0
+                    if not decrypted:
+                        log.warning("PDF được bảo vệ bằng mật khẩu: %s", path.name)
+                        rec.status = STATUS_UNREADABLE
+                        return False, UNREADABLE_REPLY
+                pages = reader.pages
+                page_count = len(pages)
+            except Exception as exc:
+                log.warning("Không mở được PDF %s: %s", path.name, exc)
+                rec.status = STATUS_UNREADABLE
+                return False, UNREADABLE_REPLY
+
+            rec.page_count = page_count
+
             for page_idx in range(page_count):
                 if cancel_event and cancel_event.is_set():
                     flush_all()
@@ -776,8 +810,12 @@ def ingest_document_to_db(
                     _save_doc_meta(rec)
                     return False, "Đã hủy quá trình đọc tài liệu."
 
-                page = doc[page_idx]
-                page_text = (page.get_text("text") or "").strip()
+                page = pages[page_idx]
+                try:
+                    page_text = (page.extract_text() or "").strip()
+                except Exception as exc:
+                    log.warning("Đọc chữ trang %d (%s) lỗi: %s", page_idx + 1, path.name, exc)
+                    page_text = ""
                 source_label = f"Trang {page_idx + 1}"
 
                 if len(page_text) < 15:
@@ -808,7 +846,10 @@ def ingest_document_to_db(
                     pct = int(10 + 85 * (page_idx + 1) / max(1, page_count))
                     on_progress(pct, f"Đang đọc trang {page_idx + 1}/{page_count}…")
         finally:
-            doc.close()
+            try:
+                pdf_fh.close()
+            except Exception:
+                pass
             gc.collect()
 
         flush_all()

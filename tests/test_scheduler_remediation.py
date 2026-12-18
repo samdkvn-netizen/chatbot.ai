@@ -534,17 +534,16 @@ class RequirementsTests(unittest.TestCase):
         }
         for package in (
             "cryptography",
-            "pymupdf",
+            "pypdf",
             "python-docx",
-            "requests",
-            "tqdm",
+            "onnxruntime",
         ):
             self.assertIn(package, declarations)
 
     def test_required_imports_available(self) -> None:
         import importlib.util
 
-        for module in ("cryptography", "fitz", "docx", "requests", "tqdm"):
+        for module in ("cryptography", "pypdf", "docx", "onnxruntime"):
             self.assertIsNotNone(
                 importlib.util.find_spec(module),
                 f"Thiếu dependency import: {module}",
