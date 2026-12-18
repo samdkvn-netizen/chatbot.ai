@@ -1,0 +1,62 @@
+THIRD-PARTY SOFTWARE LICENSES AND NOTICES — BERRY AI
+====================================================
+
+Berry AI itself is licensed under the GNU General Public License v3.0 or later
+(GPL-3.0-or-later). See the LICENSE file in the root directory for the full text.
+
+This distribution includes or interacts with the following third-party libraries:
+
+1. PySide6-Essentials & shiboken6 (Qt for Python)
+   - License: GNU Lesser General Public License v3.0 (LGPL-3.0-only)
+   - Notice: Distributed as dynamically linked shared libraries in PyInstaller
+     onedir layout so users can inspect or replace Qt/PySide6 libraries in
+     accordance with LGPL-3.0.
+   - Project: https://www.qt.io/qt-for-python
+
+2. piper-tts (including bundled espeak-ng runtime)
+   - License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+   - Project: https://github.com/OHF-Voice/piper1-gpl
+
+3. vosk (AlphaCephei Vosk API)
+   - License: Apache License 2.0
+   - Project: https://github.com/alphacep/vosk-api
+
+4. pypdf
+   - License: BSD-3-Clause
+   - Project: https://github.com/py-pdf/pypdf
+
+5. ollama (Python client)
+   - License: MIT License
+   - Project: https://github.com/ollama/ollama-python
+
+6. onnxruntime
+   - License: MIT License
+   - Project: https://github.com/microsoft/onnxruntime
+
+7. python-docx
+   - License: MIT License
+   - Project: https://github.com/python-openxml/python-docx
+
+8. openpyxl
+   - License: MIT License
+   - Project: https://foss.heptapod.net/openpyxl/openpyxl
+
+9. PyAudio
+   - License: MIT License
+   - Project: https://people.csail.mit.edu/hubert/pyaudio/
+
+10. cryptography
+    - License: Apache License 2.0 OR BSD-3-Clause
+    - Project: https://github.com/pyca/cryptography
+
+11. numpy
+    - License: BSD-3-Clause
+    - Project: https://numpy.org/
+
+12. pywin32
+    - License: Python Software Foundation License (PSF)
+    - Project: https://github.com/mhammond/pywin32
+
+13. opencv-python (optional — only included when built with BERRY_INCLUDE_OPENCV=1)
+    - License: Apache License 2.0
+    - Project: https://github.com/opencv/opencv-python

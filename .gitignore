@@ -39,6 +39,7 @@ wheels/
 dist/
 build/
 *.spec
+!berry.spec
 *.xlsx
 .agent/
 .deep-copilot/

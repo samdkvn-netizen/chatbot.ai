@@ -29,8 +29,8 @@ from .text_utils import fold_stripped as _fold_text
 
 log = logging.getLogger(__name__)
 
-VENDOR_DIR = config.BASE / "vendor"
-MODEL_DIR = config.BASE / "models" / "stt" / "vosk-model-small-vn-0.4"
+VENDOR_DIR = config.resolve_resource_path("vendor")
+MODEL_DIR = config.resolve_resource_path("models", "stt", "vosk-model-small-vn-0.4")
 SAMPLE_RATE = 16000
 
 _MODEL = None
@@ -48,7 +48,9 @@ _WHISPER_UNLOAD_TIMER: threading.Timer | None = None
 
 
 def ensure_vendor_path() -> None:
-    """Cho phép nạp ``vosk`` đã đặt trong ``vendor/`` của dự án."""
+    """Cho phép nạp ``vosk`` đã đặt trong ``vendor/`` của dự án (chế độ dev/portable)."""
+    if config.is_frozen() and not VENDOR_DIR.is_dir():
+        return
     path = str(VENDOR_DIR)
     if VENDOR_DIR.is_dir() and path not in sys.path:
         sys.path.insert(0, path)
@@ -67,7 +69,9 @@ def _whisper_cache_present(model_name: str | None = None) -> bool:
     hf_hub = Path.home() / ".cache" / "huggingface" / "hub" / f"models--Systran--faster-whisper-{name}"
     if hf_hub.is_dir() and any(hf_hub.rglob("model.bin")):
         return True
-    local_models_dir = config.BASE / "models" / "stt" / f"faster-whisper-{name}"
+    local_models_dir = config.resolve_resource_path(
+        "models", "stt", f"faster-whisper-{name}"
+    )
     if local_models_dir.is_dir() and (local_models_dir / "model.bin").is_file():
         return True
     return False

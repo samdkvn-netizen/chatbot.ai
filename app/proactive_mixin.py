@@ -73,6 +73,7 @@ class ProactiveMixin:
                 return
         if not self._no_persist:
             try:
+                config.GREET_MARKER.parent.mkdir(parents=True, exist_ok=True)
                 config.GREET_MARKER.write_text(str(now_ts), encoding="utf-8")
             except Exception:
                 log.exception("Không ghi được mốc chào")

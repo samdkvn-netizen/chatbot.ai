@@ -40,7 +40,7 @@ MIN_TOTAL_FRAMES = 8
 MIN_VOICED_FRAMES = 20  # ~600 ms giọng hữu thanh
 MIN_VOICED_SECONDS = MIN_VOICED_FRAMES * vad.FRAME_MS / 1000.0
 
-UBM_PATH = config.BASE / "models" / "speaker" / "vi_speaker_ubm.npz"
+UBM_PATH = config.resolve_resource_path("models", "speaker", "vi_speaker_ubm.npz")
 
 _FBANK: np.ndarray | None = None
 _WINDOW: np.ndarray | None = None

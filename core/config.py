@@ -5,30 +5,89 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-BASE = Path(__file__).resolve().parent.parent
+
+def is_frozen() -> bool:
+    """True khi đang chạy từ bản đóng gói PyInstaller (.exe)."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def get_app_dir() -> Path:
+    """Thư mục chứa ``Berry.exe`` (khi frozen) hoặc thư mục gốc repo (khi dev)."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def get_resource_dir() -> Path:
+    """Thư mục tài nguyên nhúng (``_MEIPASS`` khi frozen) hoặc gốc repo (khi dev)."""
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass).resolve()
+        return get_app_dir()
+    return Path(__file__).resolve().parent.parent
+
+
+APP_DIR = get_app_dir()
+RESOURCE_DIR = get_resource_dir()
+BASE = APP_DIR
 
 _LEGACY_DATA = BASE / "data"
 _LEGACY_DATA_MARKERS = ("berry.db", "chat_history.json", "face_config.json")
 
 
+def _is_dir_writable(path: Path) -> bool:
+    """Kiểm tra thực tế khả năng ghi vào thư mục (tin cậy trên NTFS Windows)."""
+    if not path.is_dir():
+        return False
+    probe = path / f".berry_write_probe_{os.getpid()}"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        try:
+            probe.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 def resolve_data_dir() -> Path:
-    """Xác định thư mục dữ liệu Berry an toàn, ưu tiên tương thích cài đặt cũ.
+    """Xác định thư mục dữ liệu Berry an toàn cho cả chế độ dev và bản đóng gói .exe.
 
     Thứ tự ưu tiên:
     1. Biến môi trường ``BERRY_DATA_DIR`` (tùy chỉnh tường minh).
-    2. ``BASE / "data"`` nếu đã tồn tại dữ liệu cũ (không tự di chuyển DB thật).
-    3. ``%LOCALAPPDATA%\\BerryAI\\data`` cho cài đặt mới trên Windows (thừa hưởng
-       ACL riêng tư theo tài khoản Windows).
-    4. Dự phòng ``BASE / "data"``.
+    2. Khi frozen (``Berry.exe``): nếu ``APP_DIR / "data"`` đã tồn tại và ghi được,
+       hoặc ``APP_DIR`` ghi được (chạy portable) → dùng ``APP_DIR / "data"``;
+       ngược lại (vd cài trong ``C:\\Program Files`` chỉ đọc) → ``%LOCALAPPDATA%\\BerryAI\\data``.
+    3. Khi dev: giữ nguyên tương thích cũ (``BASE / "data"`` nếu đã có dữ liệu,
+       ngược lại ``%LOCALAPPDATA%\\BerryAI\\data`` trên Windows, dự phòng ``BASE / "data"``).
     """
     override = (os.environ.get("BERRY_DATA_DIR") or "").strip()
     if override:
         return Path(override).expanduser()
+
+    if is_frozen():
+        app_dir = get_app_dir()
+        portable_data = app_dir / "data"
+        if portable_data.is_dir():
+            if _is_dir_writable(portable_data):
+                return portable_data
+        elif _is_dir_writable(app_dir):
+            return portable_data
+        if os.name == "nt":
+            local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
+            if local_app:
+                return Path(local_app) / "BerryAI" / "data"
+        return Path.home() / ".berry_ai" / "data"
+
     if any((_LEGACY_DATA / marker).exists() for marker in _LEGACY_DATA_MARKERS):
         return _LEGACY_DATA
     if os.name == "nt":
@@ -38,16 +97,57 @@ def resolve_data_dir() -> Path:
     return _LEGACY_DATA
 
 
+def resolve_resource_path(
+    *parts: str,
+    app_dir: Path | None = None,
+    data_dir: Path | None = None,
+    resource_dir: Path | None = None,
+) -> Path:
+    """Tìm file/thư mục tài nguyên theo thứ tự ``APP_DIR`` → ``DATA`` → ``RESOURCE_DIR``."""
+    a_dir = app_dir if app_dir is not None else get_app_dir()
+    d_dir = data_dir if data_dir is not None else DATA
+    r_dir = resource_dir if resource_dir is not None else get_resource_dir()
+
+    rel = Path(*parts)
+    candidates = [a_dir / rel, d_dir / rel, r_dir / rel]
+    if not is_frozen():
+        return candidates[0]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return candidates[0]
+
+
+def resolve_models_dir(
+    subdir: str = "",
+    *,
+    app_dir: Path | None = None,
+    data_dir: Path | None = None,
+    resource_dir: Path | None = None,
+) -> Path:
+    """Tìm thư mục ``models/<subdir>`` theo thứ tự ``APP_DIR`` → ``DATA`` → ``RESOURCE_DIR``."""
+    parts = ("models", subdir) if subdir else ("models",)
+    return resolve_resource_path(
+        *parts,
+        app_dir=app_dir,
+        data_dir=data_dir,
+        resource_dir=resource_dir,
+    )
+
+
 DATA = resolve_data_dir()
 LOGS = DATA / "logs"
 VOICE = DATA / "voice"
-MODELS = BASE / "models" / "tts"
+MODELS = resolve_models_dir("tts")
+STT_MODELS_DIR = resolve_models_dir("stt")
+SPEAKER_MODELS_DIR = resolve_models_dir("speaker")
+WAKE_MODELS_DIR = resolve_models_dir("wake")
 
 CONFIG_PATH = DATA / "face_config.json"
 HISTORY_PATH = DATA / "chat_history.json"
 DB_PATH = DATA / "berry.db"
 LOG_PATH = LOGS / "berry_app.log"
-GREET_MARKER = BASE / ".berry_last_greet"
+GREET_MARKER = DATA / ".berry_last_greet"
 EXCEL_PATH = DATA / "lich_cua_toi.xlsx"
 
 _DEFAULT_PIPER_MODEL = MODELS / "vi_VN-csa-voice-piper-v3-medium.onnx"
